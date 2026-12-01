@@ -9,8 +9,7 @@
   <link rel="stylesheet" href="style.css" />
   <title>flowmaxxer</title>
 
-  <!-- Uncomment if using d3: -->
-  <!-- <script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script> -->
+  <script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
 
   <!-- Uncomment if using Vega-Lite -->
   <!-- <script src="https://cdn.jsdelivr.net/npm/vega@5"></script>
@@ -30,7 +29,18 @@
       <strong>Team Members</strong>: Nielsen, Sam, Nguyen, Tien
     </p>
   </header>
+    <h1>Edmonds–Karp</h1>
+    <p><button id="prev">Previous</button> <button id="next">Next</button></p>
+    <div id="diagrams"></div>
 
+    <h2>Where would you strike the supply network?</h2>
+    <p>Click rail links to destroy them. Find the most efficient way to cut off the flow from Moscow!</p>
+    <p><label><input type="checkbox" id="reveal"> Reveal minimum cut</label> <button id="clear">Clear</button></p>
+    <div id="map"></div>
+    <p id="score"></p>
+
+    <script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+    <script src="main.js"></script>
   <footer>
     <p>
       <a href="https://gitlab.cs.washington.edu/cse442/26au/fp/flowmaxxer">Repository</a>
