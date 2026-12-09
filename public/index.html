@@ -24,21 +24,31 @@
 <body>
   <header>
     <h1><a href=".">flowmaxxer</a></h1>
-
-    <p>
-      <strong>Team Members</strong>: Nielsen, Sam, Nguyen, Tien
-    </p>
+    <p><strong>Team Members</strong>: Sam Nielsen & Tien Nguyen</p>
   </header>
+  <main>
     <h1>Edmonds–Karp</h1>
+    <p><strong>An implementation of the Ford-Fulkerson method, using  breadth-first search</strong></p>
+    <details id="help">
+      <summary>How to edit the graph</summary>
+      <ul>
+        <li>Click empty space in the flow diagram to add a node.</li>
+        <li>Click two nodes in turn to connect them.</li>
+        <li>Drag a node to move it.</li>
+        <li>Click an edge to change its capacity.</li>
+        <li>Select a node and click its × to delete it.</li>
+      </ul>
+    </details>
+    <p><button id="load-example">Load example</button> <button id="clear-graph">Clear graph</button></p>
     <p><button id="prev">Previous</button> <button id="next">Next</button></p>
     <div id="diagrams"></div>
-
+    <hr />
     <h2>Where would you strike the supply network?</h2>
     <p>Click rail links to destroy them. Find the most efficient way to cut off the flow from Moscow!</p>
     <p><label><input type="checkbox" id="reveal"> Reveal minimum cut</label> <button id="clear">Clear</button></p>
     <div id="map"></div>
     <p id="score"></p>
-
+  </main>
   <footer>
     <p>
       <a href="https://gitlab.cs.washington.edu/cse442/26au/fp/flowmaxxer">Repository</a>

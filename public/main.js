@@ -31,42 +31,71 @@ function shortestPath(arcs, source, sink) {
 }
 
 // Edmonds-Karp algorithm
+// each step records the flow on every edge and the total flow so far;
+// the last step (no path left) also records which nodes the search could still reach
 function edmondsKarp(edges, source, sink) {
   const flow = Object.fromEntries(edges.map((e) => [e.id, 0]));
-  const steps = [{flow: {...flow}}];
+  let total = 0;
+  const steps = [{flow: {...flow}, total}];
   while (true) {
     const {path, reached} = shortestPath(residualArcs(edges, flow), source, sink);
     if (!path) {
-      steps.push({flow: {...flow}, reached});
+      steps.push({flow: {...flow}, total, reached});
       return steps;
     }
     const bottleneck = d3.min(path, (arc) => arc.room);
     for (const arc of path) flow[arc.edge] += arc.forward ? bottleneck : -bottleneck;
-    steps.push({flow: {...flow}, path});
+    total += bottleneck;
+    steps.push({flow: {...flow}, total, path});
   }
 }
 
-// ~~ static example ~~
-// data
-const exampleNodes = {S: [0.05, 0.5], A: [0.35, 0.1], B: [0.35, 0.9], C: [0.65, 0.1], D: [0.65, 0.9], T: [0.95, 0.5]};
+// ~~ example graph ~~
+// node positions are fractions of the drawing's width and height
+const exampleNodes = {S: [0.05, 0.5], A: [0.3, 0.1], B: [0.3, 0.9], C: [0.7, 0.1], D: [0.7, 0.9], T: [0.95, 0.5]};
+
+// edge order matters: it decides which shortest path BFS finds first
 const exampleEdges = [
-  {id: "SA", u: "S", v: "A", c: 6},
-  {id: "SB", u: "S", v: "B", c: 8},
-  {id: "AB", u: "A", v: "B", c: 2},
-  {id: "AD", u: "A", v: "D", c: 5},
-  {id: "AC", u: "A", v: "C", c: 2},
-  {id: "BD", u: "B", v: "D", c: 7},
-  {id: "DT", u: "D", v: "T", c: 8},
-  {id: "CT", u: "C", v: "T", c: 5}
-];
-const steps = edmondsKarp(exampleEdges, "S", "T");
+  ["S", "A", 6], ["S", "B", 8], ["A", "B", 2], ["A", "D", 5],
+  ["A", "C", 2], ["B", "D", 7], ["D", "T", 8], ["C", "T", 5]
+].map(([u, v, c]) => ({id: `${u}-${v}`, u, v, c}));
 
-// diagram
-function networkDiagram(title, arcs, shaded, w, h = 300) {
-  const radius = 18;
-  const px = (id) => [30 + exampleNodes[id][0] * (w - 60), 40 + exampleNodes[id][1] * (h - 70)];
+// ~~ user's graph ~~
+// starts as a copy of the example; S (source) and T (sink) always exist
+let nodes = {...exampleNodes};
+let edges = exampleEdges.map((e) => ({...e}));
+let steps = edmondsKarp(edges, "S", "T");
+let selectedNode = null; // first endpoint of an edge being drawn
 
-  const svg = d3.create("svg").attr("width", w).attr("height", h);
+// ~~ diagram ~~
+const NODE_RADIUS = 18;
+
+// converts node positions (fractions) to pixels in a w × h drawing, and back
+function layout(w, h) {
+  return {
+    toPixels: ([fx, fy]) => [30 + fx * (w - 60), 40 + fy * (h - 70)],
+    toFraction: ([x, y]) => [(x - 30) / (w - 60), (y - 40) / (h - 70)]
+  };
+}
+
+// line endpoints (trimmed to the node circles) and label position for an arc between two points
+function arcGeometry([x1, y1], [x2, y2], offset = 0) {
+  const length = Math.hypot(x2 - x1, y2 - y1) || 1; // || 1: avoids dividing by zero when two nodes overlap mid-drag
+  const [dx, dy] = [(x2 - x1) / length, (y2 - y1) / length];
+  const [nx, ny] = [-dy * offset, dx * offset]; // sideways shift
+  return {
+    x1: x1 + dx * NODE_RADIUS + nx, y1: y1 + dy * NODE_RADIUS + ny,
+    x2: x2 - dx * (NODE_RADIUS + 12) + nx, y2: y2 - dy * (NODE_RADIUS + 12) + ny,
+    labelX: (x1 + x2) / 2 - dy * 14 + nx, labelY: (y1 + y2) / 2 + dx * 14 + ny
+  };
+}
+
+// drawn at w × h, then scaled by the browser to fit the page width (keeping its proportions)
+function networkDiagram(title, nodes, arcs, shaded, w, h) {
+  const {toPixels} = layout(w, h);
+  const px = (id) => toPixels(nodes[id]);
+
+  const svg = d3.create("svg").attr("viewBox", [0, 0, w, h]).attr("width", "100%");
   svg.append("text").attr("x", 0).attr("y", 16).attr("font-weight", "bold").text(title);
 
   svg.append("defs").selectAll("marker").data(["black", "red", "steelblue"]).join("marker")
@@ -76,36 +105,148 @@ function networkDiagram(title, arcs, shaded, w, h = 300) {
     .append("path").attr("d", "M0,0L10,5L0,10z").attr("fill", (color) => color);
 
   for (const arc of arcs) {
-    const [x1, y1] = px(arc.from);
-    const [x2, y2] = px(arc.to);
-    const length = Math.hypot(x2 - x1, y2 - y1);
-    const [dx, dy] = [(x2 - x1) / length, (y2 - y1) / length];
-    const [nx, ny] = [-dy * (arc.offset ?? 0), dx * (arc.offset ?? 0)]; // sideways shift
+    const g = arcGeometry(px(arc.from), px(arc.to), arc.offset);
 
     svg.append("line")
-      .attr("x1", x1 + dx * radius + nx).attr("y1", y1 + dy * radius + ny)
-      .attr("x2", x2 - dx * (radius + 12) + nx).attr("y2", y2 - dy * (radius + 12) + ny)
+      .datum(arc)
+      .attr("x1", g.x1).attr("y1", g.y1)
+      .attr("x2", g.x2).attr("y2", g.y2)
       .attr("stroke", arc.color)
       .attr("stroke-width", arc.width ?? 1.5)
       .attr("marker-end", `url(#arrow-${arc.color})`);
 
     svg.append("text")
-      .attr("x", (x1 + x2) / 2 - dy * 14 + nx).attr("y", (y1 + y2) / 2 + dx * 14 + ny)
+      .datum(arc)
+      .attr("x", g.labelX).attr("y", g.labelY)
       .attr("text-anchor", "middle").attr("dominant-baseline", "middle")
       .attr("fill", arc.color)
       .attr("stroke", "white").attr("stroke-width", 3).attr("paint-order", "stroke")
       .text(arc.label);
   }
 
-  const nodes = svg.selectAll("g").data(Object.keys(exampleNodes)).join("g")
+  const nodeGroups = svg.selectAll("g").data(Object.keys(nodes)).join("g")
     .attr("transform", (id) => `translate(${px(id)})`);
-  nodes.append("circle").attr("r", radius).attr("fill", (id) => shaded.has(id) ? "lightblue" : "white").attr("stroke", "black");
-  nodes.append("text").attr("text-anchor", "middle").attr("dy", "0.35em").text((id) => id);
+  nodeGroups.append("circle").attr("r", NODE_RADIUS).attr("fill", (id) => shaded.has(id) ? "lightblue" : "white").attr("stroke", "black");
+  nodeGroups.append("text").attr("text-anchor", "middle").attr("dy", "0.35em").text((id) => id);
 
   return svg.node();
 }
 
-// rail data
+// draws a dashed curve through the middle of every edge that crosses the minimum cut
+function drawCutLine(svgNode, reached, w, h) {
+  const {toPixels} = layout(w, h);
+  const crossing = edges.filter((e) => reached.has(e.u) !== reached.has(e.v));
+  if (crossing.length === 0) return;
+
+  const midpoints = crossing
+    .map((e) => {
+      const [x1, y1] = toPixels(nodes[e.u]);
+      const [x2, y2] = toPixels(nodes[e.v]);
+      return [(x1 + x2) / 2, (y1 + y2) / 2];
+    })
+    .sort((a, b) => a[1] - b[1]); // top to bottom
+
+  // extend the curve to the top and bottom of the drawing
+  const points = [[midpoints[0][0], 24], ...midpoints, [midpoints.at(-1)[0], h]];
+
+  d3.select(svgNode).insert("path", "line") // underneath the edges and labels
+    .attr("d", d3.line().curve(d3.curveCatmullRom)(points))
+    .attr("fill", "none")
+    .attr("stroke", "red")
+    .attr("stroke-width", 2)
+    .attr("stroke-dasharray", "6 4")
+    .attr("pointer-events", "none");
+}
+
+// ~~ graph editing ~~
+
+// keeps a node position (fraction) inside the drawing
+const clamp = (f) => Math.min(1, Math.max(0, f));
+
+// reruns the algorithm and redraws everything that shows the graph
+function graphChanged() {
+  steps = edmondsKarp(edges, "S", "T");
+  step = 0;
+  selectedNode = null;
+  drawDiagrams();
+}
+
+// asks for a capacity: returns a positive number, 0 to delete, or null if cancelled
+function askCapacity(current = "") {
+  const answer = prompt("Capacity (0 or blank to delete):", current);
+  if (answer === null) return null;
+  const capacity = Number(answer);
+  if (Number.isNaN(capacity) || capacity < 0) {
+    alert("Capacity must be a positive number.");
+    return null;
+  }
+  return capacity;
+}
+
+function addNode([fx, fy]) {
+  const name = [..."ABCDEFGHIJKLMNOPQRUVWXYZ"].find((letter) => !(letter in nodes)); // S and T are taken
+  if (!name) return;
+  nodes[name] = [clamp(fx), clamp(fy)];
+  graphChanged();
+}
+
+// selects a node (or nothing, with null) as the first endpoint of a new edge
+function selectNode(id) {
+  selectedNode = id;
+  drawDiagrams();
+}
+
+// moving a node changes only the drawings, not the flow, so the current step and selection are kept
+function moveNode(id, [fx, fy]) {
+  nodes[id] = [clamp(fx), clamp(fy)];
+  drawDiagrams();
+}
+
+function deleteNode(id) {
+  if (id === "S" || id === "T") return;
+  delete nodes[id];
+  edges = edges.filter((e) => e.u !== id && e.v !== id);
+  graphChanged();
+}
+
+function addEdge(from, to) {
+  const existing = edges.find((e) => e.u === from && e.v === to);
+  if (existing) return editEdge(existing.id);
+
+  // edges in both directions between two nodes would draw on top of each other
+  if (edges.some((e) => e.u === to && e.v === from)) {
+    alert(`There is already an edge ${to} → ${from}. Edit that one instead.`);
+    return;
+  }
+
+  const capacity = askCapacity();
+  if (!capacity) return;
+  edges.push({id: `${from}-${to}`, u: from, v: to, c: capacity});
+  graphChanged();
+}
+
+function editEdge(id) {
+  const edge = edges.find((e) => e.id === id);
+  const capacity = askCapacity(edge.c);
+  if (capacity === null) return;
+  if (capacity === 0) edges = edges.filter((e) => e.id !== id);
+  else edge.c = capacity;
+  graphChanged();
+}
+
+function loadExample() {
+  nodes = {...exampleNodes};
+  edges = exampleEdges.map((e) => ({...e}));
+  graphChanged();
+}
+
+function clearGraph() {
+  nodes = {S: exampleNodes.S, T: exampleNodes.T};
+  edges = [];
+  graphChanged();
+}
+
+// ~~ rail data ~~
 const stations = [
   {id: "MOS", name: "Moscow", lon: 37.62, lat: 55.75, label: "left"},
   {id: "SMO", name: "Smolensk", lon: 32.05, lat: 54.78},
@@ -146,7 +287,7 @@ const railLinks = [
   ["KOS", "PRA", 15]
 ].map(([u, v, c]) => ({id: `${u}-${v}`, u, v, c}));
 
-// max flow from sink to sources 
+// max flow from the source to all destinations, without the destroyed links
 function solveRail(destroyed) {
   const intact = railLinks.filter((e) => !destroyed.has(e.id));
   const toSink = destinations.map((d) => ({id: `${d}-sink`, u: d, v: "sink", c: Infinity}));
@@ -156,13 +297,107 @@ function solveRail(destroyed) {
 const undamaged = solveRail(new Set());
 const minCut = new Set(railLinks.filter((e) => undamaged.reached.has(e.u) && !undamaged.reached.has(e.v)).map((e) => e.id));
 
-// state
+// ~~ state ~~
 let step = 0;
 let destroyed = new Set();
 let reveal = false;
 let europe = null;
 
 // ~~ drawing ~~
+// makes a drawn diagram (w × h) editable: add, connect, move and delete nodes, and edit capacities
+function addEditing(svgNode, w, h) {
+  const {toPixels, toFraction} = layout(w, h);
+  const svg = d3.select(svgNode);
+  const nodeGroups = svg.selectAll("g");
+
+  // a wide invisible line along each edge, so thin edges are easy to click
+  svg.selectAll("line").filter((d) => d?.edge).each(function (d) {
+    svg.insert("line", "g") // below the nodes
+      .datum(d)
+      .attr("x1", this.getAttribute("x1")).attr("y1", this.getAttribute("y1"))
+      .attr("x2", this.getAttribute("x2")).attr("y2", this.getAttribute("y2"))
+      .attr("stroke", "transparent")
+      .attr("stroke-width", 16);
+  });
+
+  // the selected node is outlined while it waits for the second endpoint
+  nodeGroups.select("circle").attr("stroke-width", (id) => (id === selectedNode ? 4 : 1));
+
+  // click empty space: add a node (or cancel a started edge)
+  svg.on("click", (event) => {
+    if (event.target !== svgNode) return;
+    if (selectedNode) selectNode(null);
+    else addNode(toFraction(d3.pointer(event)));
+  });
+
+  // click an edge or its label: change its capacity (or cancel a started edge)
+  svg.selectAll("line, text").filter((d) => d?.edge)
+    .style("cursor", "pointer")
+    .on("click", (event, d) => {
+      if (selectedNode) selectNode(null);
+      else editEdge(d.edge);
+    });
+
+  // click two nodes in turn: connect them (clicking the first one again cancels)
+  nodeGroups.on("click", (event, id) => {
+    if (!selectedNode) return selectNode(id);
+    if (selectedNode === id) return selectNode(null);
+    const from = selectedNode;
+    selectNode(null);
+    addEdge(from, id);
+  });
+
+  // a delete button sits beside the selected node (S and T can't be deleted)
+  const deleteButton = svg.append("g")
+    .style("cursor", "pointer")
+    .on("click", () => deleteNode(selectedNode));
+  if (selectedNode && selectedNode !== "S" && selectedNode !== "T") {
+    const [x, y] = toPixels(nodes[selectedNode]);
+    deleteButton.attr("transform", `translate(${x + NODE_RADIUS},${y - NODE_RADIUS})`);
+    deleteButton.append("title").text(`Delete ${selectedNode}`);
+    deleteButton.append("circle").attr("r", 10).attr("fill", "firebrick");
+    deleteButton.append("text").attr("text-anchor", "middle").attr("dy", "0.35em").attr("fill", "white").attr("font-weight", "bold").text("×");
+  }
+
+  // drag a node: select and move it (the delete button hides until it's dropped)
+  // shows `id` at (x, y), with its edges following
+  function showNodeAt(id, [x, y]) {
+    const position = (node) => (node === id ? [x, y] : toPixels(nodes[node]));
+    nodeGroups.filter((node) => node === id).attr("transform", `translate(${x},${y})`);
+    svg.selectAll("line").filter((d) => d?.from === id || d?.to === id).each(function (d) {
+      const g = arcGeometry(position(d.from), position(d.to));
+      d3.select(this).attr("x1", g.x1).attr("y1", g.y1).attr("x2", g.x2).attr("y2", g.y2);
+    });
+    svg.selectAll("text").filter((d) => d?.from === id || d?.to === id).each(function (d) {
+      const g = arcGeometry(position(d.from), position(d.to));
+      d3.select(this).attr("x", g.labelX).attr("y", g.labelY);
+    });
+  }
+
+  nodeGroups
+    .style("cursor", "move")
+    .call(d3.drag()
+      .container(svgNode)
+      .clickDistance(3) // moving less than this counts as a click
+      .subject((event, id) => {
+        const [x, y] = toPixels(nodes[id]);
+        return {x, y, moved: false};
+      })
+      .on("drag", (event, id) => {
+        const [startX, startY] = toPixels(nodes[id]);
+        if (!event.subject.moved && Math.hypot(event.x - startX, event.y - startY) < 3) return; // still a click
+        event.subject.moved = true;
+
+        selectedNode = id; // set directly: redrawing mid-drag would interrupt the drag
+        nodeGroups.select("circle").attr("stroke-width", (node) => (node === id ? 4 : 1));
+        deleteButton.attr("display", "none");
+        showNodeAt(id, [event.x, event.y]);
+      })
+      .on("end", (event, id) => {
+        if (event.subject.moved) moveNode(id, toFraction([event.x, event.y])); // otherwise it was a click, handled above
+      }));
+}
+
 function drawDiagrams() {
   const container = document.getElementById("diagrams");
   const current = steps[step];
@@ -170,7 +405,8 @@ function drawDiagrams() {
   const onPath = new Set(current.path?.map((arc) => arc.edge));
   const isCut = (e) => shaded.has(e.u) && !shaded.has(e.v);
 
-  const flowEdges = exampleEdges.map((e) => ({
+  const flowEdges = edges.map((e) => ({
+    edge: e.id,
     from: e.u,
     to: e.v,
     label: `${current.flow[e.id]}/${e.c}`,
@@ -178,7 +414,7 @@ function drawDiagrams() {
     width: 1 + (5 * current.flow[e.id]) / e.c
   }));
 
-  const residual = residualArcs(exampleEdges, current.flow).map((arc) => ({
+  const residual = residualArcs(edges, current.flow).map((arc) => ({
     from: arc.from,
     to: arc.to,
     label: arc.room,
@@ -186,11 +422,18 @@ function drawDiagrams() {
     offset: 5
   }));
 
-  const half = (container.clientWidth - 20) / 2;
-  container.replaceChildren(
-    networkDiagram("Flow", flowEdges, shaded, half),
-    networkDiagram("Residual graph", residual, shaded, half)
-  );
+  const finished = Boolean(current.reached);
+  const flowTitle = finished ? `Flow: finished, max flow = ${current.total}` : "Flow";
+  const flowDiagram = networkDiagram(flowTitle, nodes, flowEdges, shaded, 400, 300);
+  addEditing(flowDiagram, 400, 300);
+  const residualDiagram = networkDiagram("Residual graph", nodes, residual, shaded, 400, 300);
+
+  if (finished) {
+    drawCutLine(flowDiagram, current.reached, 400, 300);
+    drawCutLine(residualDiagram, current.reached, 400, 300);
+  }
+
+  container.replaceChildren(flowDiagram, residualDiagram);
 }
 
 function drawMap() {
@@ -274,7 +517,7 @@ function drawScore() {
   document.getElementById("score").textContent = `Getting through: ${delivered} kt/day · Destroyed: ${spent} kt/day`;
 }
 
-// controls
+// ~~ controls ~~
 function toggleLink(id) {
   if (destroyed.has(id)) destroyed.delete(id);
   else destroyed.add(id);
@@ -282,13 +525,24 @@ function toggleLink(id) {
   drawScore();
 }
 
+document.getElementById("load-example").addEventListener("click", loadExample);
+document.getElementById("clear-graph").addEventListener("click", clearGraph);
+
+// Escape cancels a started edge
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && selectedNode) selectNode(null);
+});
+
+// stepping through the algorithm also clears any selection
 document.getElementById("prev").addEventListener("click", () => {
   step = Math.max(0, step - 1);
+  selectedNode = null;
   drawDiagrams();
 });
 
 document.getElementById("next").addEventListener("click", () => {
   step = Math.min(steps.length - 1, step + 1);
+  selectedNode = null;
   drawDiagrams();
 });
 
@@ -303,12 +557,9 @@ document.getElementById("clear").addEventListener("click", () => {
   drawScore();
 });
 
-window.addEventListener("resize", () => {
-  drawDiagrams();
-  drawMap();
-});
+window.addEventListener("resize", drawMap);
 
-
+// ~~ start ~~
 drawDiagrams();
 drawScore();
 d3.json("data/europe.geojson").then((data) => {
