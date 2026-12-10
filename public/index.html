@@ -1,65 +1,74 @@
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <!-- Uncomment if you want your page to NOT be indexed by search engines: -->
-  <!-- <meta name="robots" content="none"> -->
-  <link rel="stylesheet" href="style.css" />
-  <title>flowmaxxer</title>
-
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Edmonds–Karp</title>
+  <link rel="stylesheet" href="style.css">
   <script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
-
-  <!-- Uncomment if using Vega-Lite -->
-  <!-- <script src="https://cdn.jsdelivr.net/npm/vega@5"></script>
-  <script src="https://cdn.jsdelivr.net/npm/vega-lite@5"></script>
-  <script src="https://cdn.jsdelivr.net/npm/vega-embed@6"></script> -->
 </head>
-
-<!------------------------------------------------------------>
-<!-- You are free to modify this template however you want! -->
-<!------------------------------------------------------------>
-
 <body>
-  <header>
-    <h1><a href=".">flowmaxxer</a></h1>
-    <p><strong>Team Members</strong>: Sam Nielsen & Tien Nguyen</p>
-  </header>
-  <main>
-    <h1>Edmonds–Karp</h1>
-    <p><strong>An implementation of the Ford-Fulkerson method, using  breadth-first search</strong></p>
-    <details id="help">
-      <summary>How to edit the graph</summary>
-      <ul>
-        <li>Click empty space in the flow diagram to add a node.</li>
-        <li>Click two nodes in turn to connect them.</li>
-        <li>Drag a node to move it.</li>
-        <li>Click an edge to change its capacity.</li>
-        <li>Select a node and click its × to delete it.</li>
-      </ul>
-    </details>
-    <p><button id="load-example">Load example</button> <button id="clear-graph">Clear graph</button></p>
-    <p><button id="prev">Previous</button> <button id="next">Next</button></p>
-    <div id="diagrams"></div>
-    <hr />
-    <h2>Where would you strike the supply network?</h2>
-    <p>Click rail links to destroy them. Find the most efficient way to cut off the flow from Moscow!</p>
-    <p><label><input type="checkbox" id="reveal"> Reveal minimum cut</label> <button id="clear">Clear</button></p>
-    <div id="map"></div>
-    <p id="score"></p>
-  </main>
-  <footer>
-    <p>
-      <a href="https://gitlab.cs.washington.edu/cse442/26au/fp/flowmaxxer">Repository</a>
-      <br>
-      <a href="https://courses.cs.washington.edu/courses/cse442/25wi/">CSE 442 Data Visualization</a>
-      <br>
-      <a href="https://www.washington.edu">University of Washington</a>
-    </p>
-  </footer>
+  <h1>Edmonds–Karp: Basis and Applications</h1>
+  <p><i>An implementation of the Ford-Fulkerson method for computing maximum flow and minimum cut, using breadth-first search</i></p>
+  <h2>Introduction</h2>
+  <p>The Ford-Fulkerson method for analyzing network flow involves a series of graph searches, with each iteration choosing a different path from the "source" node to the "sink" node. The Edmonds-Karp algorithm is an implementation of that method which specifically uses breadth-first search to find its paths.</p><br>
+  <p>Each step of the algorithm updates the "residual graph", which in turn updates the flow network to show where units of flow are unaccounted for. Click through to see how this finds the maximum flow and minimum cut.</p><br>
+  <details id="help">
+    <summary>How to edit the graph</summary>
+    <ul>
+      <li>Click empty space in the flow diagram to add a node.</li>
+      <li>Click two nodes in turn to connect them.</li>
+      <li>Drag a node to move it.</li>
+      <li>Click an edge to change its capacity.</li>
+      <li>Select a node and click the × to delete it.</li>
+    </ul>
+  </details>
+
+  <p><button id="load-example">Load example</button> <button id="clear-graph">Clear graph</button></p>
+
+  <div id="diagrams">
+    <section id="flow-panel">
+      <div class="panel-header">
+        <span id="flow-title">Flow</span>
+        <span><button id="prev">Previous</button> <button id="next">Next</button></span>
+      </div>
+      <div id="flow"></div>
+    </section>
+    <section id="residual-panel">
+      <div class="panel-header">Residual graph</div>
+      <div id="residual"></div>
+    </section>
+  </div>
+  <p>When the algorithm terminates, the edges crossing the dashed line are all full (or "saturated"). Those edges comprise the minimum cut, and their capacities add up to the maximum flow: Every unit of flow has to cross them in order to reach the sink.</p>
+  <br>
+  <h2>Where would you strike?</h2>
+  <p>In 1955, US Air Force analysts asked the reverse question about the supply lines from Moscow to cities in the west: What is the most efficient way to cripple the Soviet rail network and stop every delivery? The answer is found in the minimum cut.</p><br>
+  <p>In the example below, there are a total of 62 kilotons per day reaching Bucharest, Budapest, Prague, and East Berlin. Find the rail segments that would halt this flow entirely, without destroying more than 62 kt of capacity.</p><br>
+  <p id="score"></p>
+  <div id="throughput" class="bar"><div></div></div>
+  <div id="map"></div>
+  <p id="rail-puzzle"><button id="rail-mode">Show how Edmonds–Karp finds the cut</button> <button id="clear">Clear</button></p>
+  <div id="rail-steps" hidden>
+    <p><button id="rail-prev">Previous</button> <button id="rail-next">Next</button> <button id="rail-back">Back to the puzzle</button></p>
+    <p id="rail-caption"></p>
+  </div>
+    <span id="rail-caption"></span></p><br>
+  <h2>Closer to home: Seattle's highways</h2>
+  <div id="seattle">
+    <div id="seattle-view">
+      <div id="seattle-map"></div>
+      <div id="seattle-side">
+        <p>Capacity limits everyday traffic, too. Here is Edmonds–Karp on the highways between Tukwila, where I-5 and I-405 split, and Lynnwood, where they meet again. Each road's capacity is an estimate of how many vehicles per hour it can carry. Step through to see how much traffic can get from one to the other, southbound or northbound.</p>
+        <p class="controls"><label><input type="radio" name="direction" value="SB" checked> Southbound (Lynnwood → Tukwila)</label>
+          <label><input type="radio" name="direction" value="NB"> Northbound (Tukwila → Lynnwood)</label></p>
+        <p><button id="seattle-prev">Previous</button> <button id="seattle-next">Next</button> <strong id="seattle-total"></strong></p>
+        <div id="seattle-throughput" class="bar"></div>
+        <p id="seattle-caption"></p>
+      </div>
+    </div>
+    <p class="note">Numbers on the map are flow/capacity in vehicles per hour. Arrows show which way traffic can go: freeways are used in the direction of travel, and the cross-town connectors (arrows both ways) can be used either way. Capacities are lanes in each direction (from OpenStreetMap) times about 1,800 vehicles/hour per freeway lane, typical of the highest flows WSDOT measures on Seattle-area freeways, or 900 on roads with traffic signals. The express lanes run in the direction of travel; those four lanes are an estimate. Map data © OpenStreetMap contributors.</p>
+  </div>
 
   <script src="main.js"></script>
 </body>
-
 </html>
