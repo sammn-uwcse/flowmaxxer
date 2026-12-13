@@ -8,9 +8,22 @@
   <script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
 </head>
 <body>
-  <h1>Edmonds–Karp: Basis and Applications</h1>
-  <p><i>An implementation of the Ford-Fulkerson method for computing maximum flow and minimum cut, using breadth-first search</i></p>
-  <h2>Introduction</h2>
+  <h1>Edmonds–Karp: Origins and Applications</h1>
+  <p><i>The Edmonds-Karp algorithm is an implementation of the Ford-Fulkerson method for computing maximum flow and minimum cut, using breadth-first search</i></p>
+  <h2>Where would you strike?</h2>
+  <p>In 1955, US Air Force analysts asked a question about the supply lines from Moscow to cities in the west: What is the most efficient way to cripple the Soviet rail network and stop every delivery? The answer is found in the minimum cut.</p><br>
+  <p>In the example below, there are a total of 62 kilotons per day reaching Bucharest, Budapest, Prague, and East Berlin. Find the rail segments that would halt this flow entirely, without destroying more than 62 kt of capacity.</p><br>
+  <p id="score"></p>
+  <div id="throughput" class="bar"><div></div></div>
+  <div id="map"></div>
+  <p id="rail-puzzle"><button id="rail-mode">Show the answer, step by step</button> <button id="clear">Clear</button></p>
+  <div id="rail-steps" hidden>
+    <p><button id="rail-prev">Previous</button> <button id="rail-next">Next</button> <button id="rail-back">Back to the puzzle</button></p>
+    <p id="rail-caption"></p>
+  </div>
+  <br>
+  <h2>How it works: Edmonds–Karp</h2>
+  <p>A year after that study, in 1956, L. R. Ford Jr. and D. R. Fulkerson published a general method for finding the maximum flow through any network, and proved that the maximum flow always equals the capacity of the minimum cut.</p><br>
   <p>The Ford-Fulkerson method for analyzing network flow involves a series of graph searches, with each iteration choosing a different path from the "source" node to the "sink" node. The Edmonds-Karp algorithm is an implementation of that method which specifically uses breadth-first search to find its paths.</p><br>
   <p>Each step of the algorithm updates the "residual graph", which in turn updates the flow network to show where units of flow are unaccounted for. Click through to see how this finds the maximum flow and minimum cut.</p><br>
   <details id="help">
@@ -41,18 +54,6 @@
   </div>
   <p>When the algorithm terminates, the edges crossing the dashed line are all full (or "saturated"). Those edges comprise the minimum cut, and their capacities add up to the maximum flow: Every unit of flow has to cross them in order to reach the sink.</p>
   <br>
-  <h2>Where would you strike?</h2>
-  <p>In 1955, US Air Force analysts asked the reverse question about the supply lines from Moscow to cities in the west: What is the most efficient way to cripple the Soviet rail network and stop every delivery? The answer is found in the minimum cut.</p><br>
-  <p>In the example below, there are a total of 62 kilotons per day reaching Bucharest, Budapest, Prague, and East Berlin. Find the rail segments that would halt this flow entirely, without destroying more than 62 kt of capacity.</p><br>
-  <p id="score"></p>
-  <div id="throughput" class="bar"><div></div></div>
-  <div id="map"></div>
-  <p id="rail-puzzle"><button id="rail-mode">Show how Edmonds–Karp finds the cut</button> <button id="clear">Clear</button></p>
-  <div id="rail-steps" hidden>
-    <p><button id="rail-prev">Previous</button> <button id="rail-next">Next</button> <button id="rail-back">Back to the puzzle</button></p>
-    <p id="rail-caption"></p>
-  </div>
-    <span id="rail-caption"></span></p><br>
   <h2>Closer to home: Seattle's highways</h2>
   <div id="seattle">
     <div id="seattle-view">
@@ -61,12 +62,12 @@
         <p>Capacity limits everyday traffic, too. Here is Edmonds–Karp on the highways between Tukwila, where I-5 and I-405 split, and Lynnwood, where they meet again. Each road's capacity is an estimate of how many vehicles per hour it can carry. Step through to see how much traffic can get from one to the other, southbound or northbound.</p>
         <p class="controls"><label><input type="radio" name="direction" value="SB" checked> Southbound (Lynnwood → Tukwila)</label>
           <label><input type="radio" name="direction" value="NB"> Northbound (Tukwila → Lynnwood)</label></p>
-        <p><button id="seattle-prev">Previous</button> <button id="seattle-next">Next</button> <strong id="seattle-total"></strong></p>
+        <p><button id="seattle-prev">Previous</button> <button id="seattle-next">Next</button> <button id="seattle-graph">Show as a graph</button> <button id="seattle-replay" hidden>Replay the steps</button> <button id="seattle-reopen" hidden>Reopen all roads</button> <strong id="seattle-total"></strong></p>
         <div id="seattle-throughput" class="bar"></div>
         <p id="seattle-caption"></p>
       </div>
     </div>
-    <p class="note">Numbers on the map are flow/capacity in vehicles per hour. Arrows show which way traffic can go: freeways are used in the direction of travel, and the cross-town connectors (arrows both ways) can be used either way. Capacities are lanes in each direction (from OpenStreetMap) times about 1,800 vehicles/hour per freeway lane, typical of the highest flows WSDOT measures on Seattle-area freeways, or 900 on roads with traffic signals. The express lanes run in the direction of travel; those four lanes are an estimate. Map data © OpenStreetMap contributors.</p>
+    <p class="note">Numbers on the map are flow/capacity in vehicles per hour. Arrows show which way traffic can go: freeways are used in the direction of travel, and the cross-town connectors (arrows both ways) can be used either way. Capacities are lanes in each direction (from OpenStreetMap) times about 1,800 vehicles/hour per freeway lane, typical of the highest flows WSDOT measures on Seattle-area freeways, or 900 on roads with traffic signals. The express lanes run in the direction of travel. Map data © OpenStreetMap contributors.</p>
   </div>
 
   <script src="main.js"></script>
