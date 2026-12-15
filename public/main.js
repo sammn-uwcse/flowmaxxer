@@ -107,7 +107,7 @@ const COLORS = {
   cutLine: "black",    // minimum cut line (dashed)
   backward: "#888",    // backward residual edges (also dashed)
   reached: "lightblue", // nodes the last search reached
-  unused: "#bbb",      // map links with no flow
+  unused: "#888",      // map links with no flow
   lost: "#d62728"      // destroyed or closed links, and traffic that can't get through
 };
 const textColor = (color) => (color === COLORS.path ? COLORS.pathText : color === COLORS.cut ? COLORS.cutText : color);
@@ -1136,7 +1136,7 @@ function drawSeattle() {
   // arrowheads where traffic arrives (both ends of a two-way road), touching the junction's dot
   const [source, sink] = SEATTLE_ENDS[direction];
   const dotRadius = (id) => nodeRadius(id === source || id === sink ? 8 : junctionById.get(id).label ? 4 : 2.5);
-  const color = (road) => (closed.has(road.id) ? COLORS.lost : cut(road) ? COLORS.cut : blue(road) ? COLORS.path : flow(road) > 0 ? COLORS.flow : "#999");
+  const color = (road) => (closed.has(road.id) ? COLORS.lost : cut(road) ? COLORS.cut : blue(road) ? COLORS.path : flow(road) > 0 ? COLORS.flow : COLORS.unused);
   const arrowEnds = (road) => (road.twoWay ? ["u", "v"] : [direction === "SB" ? "v" : "u"]);
   svg.append("g").attr("pointer-events", "none").selectAll("path")
     .data(seattleRoads.flatMap((road) => arrowEnds(road).map((end) => [road, end])))
