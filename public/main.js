@@ -1,6 +1,6 @@
 // ~~ algorithm helpers ~~
 
-// residual edges
+// residual edges: room left forward, and flow that could be undone backward
 function residualArcs(edges, flow) {
   return edges
     .flatMap((e) => [
@@ -30,9 +30,7 @@ function shortestPath(arcs, source, sink) {
   return {path, reached};
 }
 
-// Edmonds-Karp algorithm
-// each step records the flow on every edge and the total flow so far;
-// the last step (no path left) also records which nodes the search could still reach
+// Edmonds-Karp: each step records the flow and total; the last also records which nodes the search reached
 function edmondsKarp(edges, source, sink) {
   const flow = Object.fromEntries(edges.map((e) => [e.id, 0]));
   let total = 0;
@@ -60,11 +58,10 @@ const exampleEdges = [
   ["A", "D", 2], ["B", "C", 7], ["C", "T", 8], ["D", "T", 5]
 ].map(([u, v, c]) => ({id: `${u}-${v}`, u, v, c}));
 
-// in the diagrams, the search tries each node's neighbors in alphabetical order, so when two shortest paths tie,
-// the one that's first alphabetically wins: a rule readers can check, whatever order they drew the edges in
+// ties between shortest paths go alphabetically, a rule readers can check whatever order they drew the edges in
 const byName = (edges) => [...edges].sort((a, b) => a.u.localeCompare(b.u) || a.v.localeCompare(b.v));
 
-// how many shortest paths with room the search could have chosen from (1 means no tie)
+// how many shortest paths the search could have chosen from (1: no tie)
 function shortestPathCount(arcs, source, sink) {
   const distance = new Map([[source, 0]]);
   const ways = new Map([[source, 1]]);
@@ -84,16 +81,15 @@ function shortestPathCount(arcs, source, sink) {
 }
 
 // ~~ user's graph ~~
-// starts as a copy of the example; S (source) and T (sink) always exist
+// starts as a copy of the example; S and T always exist
 let nodes = {...exampleNodes};
 let edges = exampleEdges.map((e) => ({...e}));
 let steps = edmondsKarp(byName(edges), "S", "T");
 let views = stepViews(steps);
-let step = 0; // which of the views is shown
+let step = 0; // index into views
 let selectedNode = null; // first endpoint of an edge being drawn
 
-// what Previous/Next steps through: the empty graph; then for each path, finding it in the residual graph
-// ("find") and pushing flow along it ("push"); then the finished flow. Each view points at one of the algorithm's steps.
+// what Previous/Next steps through: the start, then "find" and "push" for each path, then the finished flow
 function stepViews(steps) {
   const views = [{step: 0}];
   for (let k = 1; k < steps.length - 1; k++) views.push({step: k, phase: "find"}, {step: k, phase: "push"});
@@ -101,31 +97,27 @@ function stepViews(steps) {
   return views;
 }
 
-// every color the page draws with, the same in all three sections, and distinct with red–green color blindness:
-// steelblue for the path (or route) being added, a lighter blue for flow already sent, gold for the edges on the
-// minimum cut (with a black dashed line across them), red for what's destroyed or closed.
-// Backward residual edges are also dashed, so they don't depend on color.
+// every color on the page, shared by all three sections and distinct with red-green color blindness
 const COLORS = {
-  path: "steelblue",   // the path (or route) being found or pushed
-  pathText: "#36648b", // the same blue, darker, for readable text
-  flow: "#9dbcdb",     // flow already sent, on the maps
-  cut: "#d9a300",      // edges on the minimum cut
-  cutText: "#806400",  // the same gold, darker, for readable text
-  cutLine: "black",    // the minimum cut's dashed line
-  backward: "#888",    // backward residual edges (dashed)
+  path: "steelblue",   // the path or route being added
+  pathText: "#36648b", // darker, for text
+  flow: "#9dbcdb",     // flow already sent (maps)
+  cut: "#d9a300",      // minimum cut edges
+  cutText: "#806400",  // darker, for text
+  cutLine: "black",    // minimum cut line (dashed)
+  backward: "#888",    // backward residual edges (also dashed)
   reached: "lightblue", // nodes the last search reached
   unused: "#bbb",      // map links with no flow
   lost: "#d62728"      // destroyed or closed links, and traffic that can't get through
 };
-// labels in the path's or the cut's color use their darker shades
 const textColor = (color) => (color === COLORS.path ? COLORS.pathText : color === COLORS.cut ? COLORS.cutText : color);
-const markerId = (color) => `arrow-${color.replace(/[^a-z0-9]/gi, "")}`; // an arrowhead per color, named after it
+const markerId = (color) => `arrow-${color.replace(/[^a-z0-9]/gi, "")}`;
 
 // ~~ diagram ~~
 const NODE_RADIUS = 18;
 const [DIAGRAM_W, DIAGRAM_H] = [400, 300]; // drawing size; the browser scales it to fit
 
-// converts node positions (fractions) to pixels in a w × h drawing, and back
+// node positions (fractions) to pixels in a w × h drawing, and back
 function layout(w, h) {
   return {
     toPixels: ([fx, fy]) => [30 + fx * (w - 60), 30 + fy * (h - 60)],
@@ -133,11 +125,11 @@ function layout(w, h) {
   };
 }
 
-// line endpoints (trimmed to the node circles) and label position for an arc between two points
+// an arc's endpoints (trimmed to the node circles) and label position
 function arcGeometry([x1, y1], [x2, y2], offset = 0) {
-  const length = Math.hypot(x2 - x1, y2 - y1) || 1; // || 1: avoids dividing by zero when two nodes overlap mid-drag
+  const length = Math.hypot(x2 - x1, y2 - y1) || 1; // || 1: two nodes can overlap mid-drag
   const [dx, dy] = [(x2 - x1) / length, (y2 - y1) / length];
-  const [nx, ny] = [-dy * offset, dx * offset]; // sideways shift
+  const [nx, ny] = [-dy * offset, dx * offset];
   return {
     x1: x1 + dx * NODE_RADIUS + nx, y1: y1 + dy * NODE_RADIUS + ny,
     x2: x2 - dx * (NODE_RADIUS + 12) + nx, y2: y2 - dy * (NODE_RADIUS + 12) + ny,
@@ -145,7 +137,7 @@ function arcGeometry([x1, y1], [x2, y2], offset = 0) {
   };
 }
 
-// drawn at w × h, then scaled by the browser to fit the page width (keeping its proportions)
+// drawn at w × h; the browser scales it to fit
 function networkDiagram(nodes, arcs, shaded, w, h) {
   const {toPixels} = layout(w, h);
   const px = (id) => toPixels(nodes[id]);
@@ -197,8 +189,7 @@ function styleCutLine(path) {
     .attr("pointer-events", "none");
 }
 
-// adds the minimum cut to a diagram: the border between the nodes the last search reached and the rest,
-// found the same way as on the rail map (see frontierLines), so it crosses exactly the edges between them
+// the minimum cut on a diagram: the border between the nodes the last search reached and the rest
 function drawCutLine(svgNode, reached) {
   const {toPixels} = layout(DIAGRAM_W, DIAGRAM_H);
   const ids = Object.keys(nodes);
@@ -210,10 +201,8 @@ function drawCutLine(svgNode, reached) {
 
 // ~~ graph editing ~~
 
-// keeps a node position (fraction) inside the drawing
 const clamp = (f) => Math.min(1, Math.max(0, f));
 
-// reruns the algorithm and redraws everything that shows the graph
 function graphChanged() {
   steps = edmondsKarp(byName(edges), "S", "T");
   views = stepViews(steps);
@@ -222,7 +211,7 @@ function graphChanged() {
   drawDiagrams();
 }
 
-// asks for a capacity: returns a positive number, 0 to delete, or null if cancelled
+// returns a positive number, 0 to delete, or null if cancelled
 function askCapacity(current = "") {
   const answer = prompt("Capacity (0 or blank to delete):", current);
   if (answer === null) return null;
@@ -241,13 +230,12 @@ function addNode([fx, fy]) {
   graphChanged();
 }
 
-// selects a node (or nothing, with null) as the first endpoint of a new edge
 function selectNode(id) {
   selectedNode = id;
   drawDiagrams();
 }
 
-// moving a node changes only the drawings, not the flow, so the current step and selection are kept
+// moving a node doesn't change the flow, so the step and selection stay
 function moveNode(id, [fx, fy]) {
   nodes[id] = [clamp(fx), clamp(fy)];
   drawDiagrams();
@@ -264,7 +252,7 @@ function addEdge(from, to) {
   const existing = edges.find((e) => e.u === from && e.v === to);
   if (existing) return editEdge(existing.id);
 
-  // edges in both directions between two nodes would draw on top of each other
+  // edges both ways between two nodes would overlap
   if (edges.some((e) => e.u === to && e.v === from)) {
     alert(`There is already an edge ${to} → ${from}. Edit that one instead.`);
     return;
@@ -298,53 +286,54 @@ function clearGraph() {
 }
 
 // ~~ rail data ~~
-// name and label (where the name goes) are only given for the source and destinations, the only stations that are named
+// only the source and destinations are labeled (label: where the name goes)
 const stations = [
-  {id: "MOS", name: "Moscow", lon: 37.62, lat: 55.75, label: "left"},
-  {id: "SMO", lon: 32.05, lat: 54.78},
-  {id: "BRY", lon: 34.36, lat: 53.25},
-  {id: "KIE", lon: 30.52, lat: 50.45},
-  {id: "MIN", lon: 27.56, lat: 53.9},
-  {id: "VIL", lon: 25.28, lat: 54.69},
-  {id: "KAU", lon: 20.5, lat: 54.71},
-  {id: "GRO", lon: 23.83, lat: 53.68},
-  {id: "BRE", lon: 23.69, lat: 52.1},
-  {id: "LVO", lon: 24.03, lat: 49.84},
-  {id: "CHO", lon: 22.2, lat: 48.43},
-  {id: "CHE", lon: 25.94, lat: 48.29},
-  {id: "UNG", lon: 27.8, lat: 47.21},
-  {id: "BIA", lon: 23.16, lat: 53.13},
-  {id: "WAR", lon: 21.01, lat: 52.23},
-  {id: "PRZ", lon: 22.77, lat: 49.78},
-  {id: "KRA", lon: 19.94, lat: 50.06},
-  {id: "KOS", lon: 21.26, lat: 48.72},
-  {id: "BER", name: "East Berlin", lon: 13.4, lat: 52.52, label: "below"},
-  {id: "PRA", name: "Prague", lon: 14.42, lat: 50.08, label: "left"},
-  {id: "BUD", name: "Budapest", lon: 19.04, lat: 47.5, label: "left"},
-  {id: "BUC", name: "Bucharest", lon: 26.1, lat: 44.43, label: "below"}
+  {id: "Moscow", lon: 37.62, lat: 55.75, label: "left"},
+  {id: "Smolensk", lon: 32.05, lat: 54.78},
+  {id: "Bryansk", lon: 34.36, lat: 53.25},
+  {id: "Kyiv", lon: 30.52, lat: 50.45},
+  {id: "Minsk", lon: 27.56, lat: 53.9},
+  {id: "Vilnius", lon: 25.28, lat: 54.69},
+  {id: "Kaliningrad", lon: 20.5, lat: 54.71},
+  {id: "Grodno", lon: 23.83, lat: 53.68},
+  {id: "Brest", lon: 23.69, lat: 52.1},
+  {id: "Lviv", lon: 24.03, lat: 49.84},
+  {id: "Chop", lon: 22.2, lat: 48.43},
+  {id: "Chernivtsi", lon: 25.94, lat: 48.29},
+  {id: "Ungheni", lon: 27.8, lat: 47.21},
+  {id: "Bialystok", lon: 23.16, lat: 53.13},
+  {id: "Warsaw", lon: 21.01, lat: 52.23},
+  {id: "Przemysl", lon: 22.77, lat: 49.78},
+  {id: "Krakow", lon: 19.94, lat: 50.06},
+  {id: "Kosice", lon: 21.26, lat: 48.72},
+  {id: "East Berlin", lon: 13.4, lat: 52.52, label: "below"},
+  {id: "Prague", lon: 14.42, lat: 50.08, label: "left"},
+  {id: "Budapest", lon: 19.04, lat: 47.5, label: "left"},
+  {id: "Bucharest", lon: 26.1, lat: 44.43, label: "below"}
 ];
 const stationById = new Map(stations.map((s) => [s.id, s]));
-const source = "MOS";
-const destinations = ["BER", "PRA", "BUD", "BUC"];
+const source = "Moscow";
+const destinations = ["East Berlin", "Prague", "Budapest", "Bucharest"];
 
-// placeholder capacities
+// capacities in kt/day, from the 1955 study (Harris & Ross, via Schrijver 2002, Fig. 2): the study's total between
+// the railway divisions around each end. Moscow's links stand for every origin feeding that branch; "est.": no
+// matching corridor in the study
 const railLinks = [
-  ["MOS", "SMO", 60], ["MOS", "BRY", 55], ["SMO", "MIN", 40], ["SMO", "VIL", 20],
-  ["BRY", "KIE", 50], ["BRY", "MIN", 10], ["MIN", "VIL", 15], ["MIN", "BRE", 35],
-  ["MIN", "GRO", 12], ["VIL", "GRO", 14], ["VIL", "KAU", 18], ["KIE", "LVO", 20],
-  ["KIE", "CHE", 14], ["KIE", "UNG", 12], ["LVO", "CHO", 14], ["LVO", "PRZ", 12],
-  ["GRO", "BIA", 6], ["BRE", "WAR", 18], ["KAU", "WAR", 5], ["BIA", "WAR", 14],
-  ["PRZ", "KRA", 16], ["CHO", "KOS", 5], ["CHO", "BUD", 7], ["UNG", "BUC", 9],
-  ["CHE", "BUC", 4], ["WAR", "BER", 40], ["WAR", "KRA", 6], ["KRA", "PRA", 25],
-  ["KOS", "PRA", 15]
+  ["Moscow", "Smolensk", 94], ["Moscow", "Bryansk", 164], ["Smolensk", "Minsk", 94], ["Smolensk", "Vilnius", 2],
+  ["Bryansk", "Kyiv", 106], ["Bryansk", "Minsk", 41], ["Minsk", "Vilnius", 24], ["Minsk", "Brest", 30],
+  ["Minsk", "Grodno", 30], ["Vilnius", "Grodno", 24 /* est. */], ["Vilnius", "Kaliningrad", 20], ["Kyiv", "Lviv", 62],
+  ["Kyiv", "Chernivtsi", 20], ["Kyiv", "Ungheni", 114], ["Lviv", "Chop", 15], ["Lviv", "Przemysl", 29],
+  ["Grodno", "Bialystok", 32], ["Brest", "Warsaw", 36], ["Kaliningrad", "Warsaw", 36], ["Bialystok", "Warsaw", 33],
+  ["Przemysl", "Krakow", 24], ["Chop", "Kosice", 10], ["Chop", "Budapest", 5], ["Ungheni", "Bucharest", 14 /* est. */],
+  ["Chernivtsi", "Bucharest", 14], ["Warsaw", "East Berlin", 53], ["Warsaw", "Krakow", 16], ["Krakow", "Prague", 40],
+  ["Kosice", "Prague", 24]
 ].map(([u, v, c]) => ({id: `${u}-${v}`, u, v, c}));
 
-// max flow from the source to all destinations, without the destroyed links
 function solveRail(destroyed) {
   return railSteps(destroyed).at(-1);
 }
 
-// every step of Edmonds–Karp from Moscow to the destinations (joined to one sink), without the destroyed links
+// Edmonds-Karp from Moscow to the destinations (joined to one sink), without the destroyed links
 function railSteps(destroyed) {
   const intact = railLinks.filter((e) => !destroyed.has(e.id));
   const toSink = destinations.map((d) => ({id: `${d}-sink`, u: d, v: "sink", c: Infinity}));
@@ -357,19 +346,19 @@ const minCut = new Set(railLinks.filter((e) => undamaged.reached.has(e.u) && !un
 
 // ~~ rail map state ~~
 let destroyed = new Set(); // the reader's strikes
-let railStep = null; // the step shown when stepping through the algorithm; null for the puzzle
+let railStep = null; // null: the puzzle
 let europe = null;
 
 // ~~ drawing ~~
-// makes a drawn diagram (w × h) editable: add, connect, move and delete nodes, and edit capacities
+// makes the flow diagram editable
 function addEditing(svgNode, w, h) {
   const {toPixels, toFraction} = layout(w, h);
   const svg = d3.select(svgNode);
   const nodeGroups = svg.selectAll("g");
 
-  // a wide invisible line along each edge, so thin edges are easy to click
+  // a wide invisible line along each edge, easier to click
   svg.selectAll("line").filter((d) => d?.edge).each(function (d) {
-    svg.insert("line", "g") // below the nodes
+    svg.insert("line", "g")
       .datum(d)
       .attr("x1", this.getAttribute("x1")).attr("y1", this.getAttribute("y1"))
       .attr("x2", this.getAttribute("x2")).attr("y2", this.getAttribute("y2"))
@@ -377,17 +366,16 @@ function addEditing(svgNode, w, h) {
       .attr("stroke-width", 16);
   });
 
-  // the selected node is outlined while it waits for the second endpoint
   nodeGroups.select("circle").attr("stroke-width", (id) => (id === selectedNode ? 4 : 1));
 
-  // click empty space: add a node (or cancel a started edge)
+  // empty space: add a node (or cancel a started edge)
   svg.on("click", (event) => {
     if (event.target !== svgNode) return;
     if (selectedNode) selectNode(null);
     else addNode(toFraction(d3.pointer(event)));
   });
 
-  // click an edge or its label: change its capacity (or cancel a started edge)
+  // an edge or its label: change its capacity
   svg.selectAll("line, text").filter((d) => d?.edge)
     .style("cursor", "pointer")
     .on("click", (event, d) => {
@@ -395,7 +383,7 @@ function addEditing(svgNode, w, h) {
       else editEdge(d.edge);
     });
 
-  // click two nodes in turn: connect them (clicking the first one again cancels)
+  // two nodes in turn: connect them
   nodeGroups.on("click", (event, id) => {
     if (!selectedNode) return selectNode(id);
     if (selectedNode === id) return selectNode(null);
@@ -404,7 +392,7 @@ function addEditing(svgNode, w, h) {
     addEdge(from, id);
   });
 
-  // a delete button sits beside the selected node (S and T can't be deleted)
+  // a delete button beside the selected node (not S or T)
   const deleteButton = svg.append("g")
     .style("cursor", "pointer")
     .on("click", () => deleteNode(selectedNode));
@@ -416,8 +404,7 @@ function addEditing(svgNode, w, h) {
     deleteButton.append("text").attr("text-anchor", "middle").attr("dy", "0.35em").attr("fill", "white").attr("font-weight", "bold").text("×");
   }
 
-  // drag a node: select and move it (the delete button hides until it's dropped)
-  // shows `id` at (x, y), with its edges following
+  // shows `id` at (x, y) while it's dragged, with its edges following
   function showNodeAt(id, [x, y]) {
     const position = (node) => (node === id ? [x, y] : toPixels(nodes[node]));
     nodeGroups.filter((node) => node === id).attr("transform", `translate(${x},${y})`);
@@ -435,14 +422,14 @@ function addEditing(svgNode, w, h) {
     .style("cursor", "move")
     .call(d3.drag()
       .container(svgNode)
-      .clickDistance(3) // moving less than this counts as a click
+      .clickDistance(3)
       .subject((event, id) => {
         const [x, y] = toPixels(nodes[id]);
         return {x, y, moved: false};
       })
       .on("drag", (event, id) => {
         const [startX, startY] = toPixels(nodes[id]);
-        if (!event.subject.moved && Math.hypot(event.x - startX, event.y - startY) < 3) return; // still a click
+        if (!event.subject.moved && Math.hypot(event.x - startX, event.y - startY) < 3) return;
         event.subject.moved = true;
 
         selectedNode = id; // set directly: redrawing mid-drag would interrupt the drag
@@ -451,18 +438,18 @@ function addEditing(svgNode, w, h) {
         showNodeAt(id, [event.x, event.y]);
       })
       .on("end", (event, id) => {
-        if (event.subject.moved) moveNode(id, toFraction([event.x, event.y])); // otherwise it was a click, handled above
+        if (event.subject.moved) moveNode(id, toFraction([event.x, event.y]));
       }));
 }
 
 function drawDiagrams() {
   const view = views[step];
   const current = steps[view.step];
-  const flow = view.phase === "find" ? steps[view.step - 1].flow : current.flow; // finding a path doesn't change the flow yet
+  const flow = view.phase === "find" ? steps[view.step - 1].flow : current.flow; // finding doesn't change the flow yet
   const shaded = current.reached ?? new Set();
   const onPath = new Set(current.path?.map((arc) => arc.edge));
-  const isCut = (e) => shaded.has(e.u) && !shaded.has(e.v);
-  // in the residual graph: when finding, the path's own residual edges; when pushing, both residual edges of each changed edge
+  const onDiagramCut = (e) => shaded.has(e.u) && !shaded.has(e.v);
+  // in the residual graph: the path's arcs when finding; both arcs of each changed edge when pushing
   const pathArcs = new Set(current.path?.map((arc) => `${arc.edge} ${arc.forward}`));
   const inResidualPath = (arc) => (view.phase === "find" ? pathArcs.has(`${arc.edge} ${arc.forward}`) : view.phase === "push" && onPath.has(arc.edge));
 
@@ -471,7 +458,7 @@ function drawDiagrams() {
     from: e.u,
     to: e.v,
     label: `${flow[e.id]}/${e.c}`,
-    color: isCut(e) ? COLORS.cut : onPath.has(e.id) ? COLORS.path : "black"
+    color: onDiagramCut(e) ? COLORS.cut : onPath.has(e.id) ? COLORS.path : "black"
   }));
 
   const residual = residualArcs(edges, flow).map((arc) => ({
@@ -486,8 +473,8 @@ function drawDiagrams() {
   const finished = Boolean(current.reached);
   const pathCount = steps.length - 2;
   const total = view.phase === "find" ? steps[view.step - 1].total : current.total;
-  document.getElementById("flow-title").textContent = finished ? `Flow: finished, max flow = ${current.total}`
-    : view.phase ? `Flow: path ${view.step} of ${pathCount} ${view.phase === "find" ? "found" : "pushed"}, total ${total}` : "Flow";
+  document.getElementById("flow-status").textContent = finished ? `Finished: maximum flow ${current.total}`
+    : view.phase ? `Path ${view.step} of ${pathCount} ${view.phase === "find" ? "found" : "pushed"} · total ${total}` : `Start · total 0`;
 
   const flowDiagram = networkDiagram(nodes, flowEdges, shaded, DIAGRAM_W, DIAGRAM_H);
   addEditing(flowDiagram, DIAGRAM_W, DIAGRAM_H);
@@ -498,20 +485,21 @@ function drawDiagrams() {
     drawCutLine(residualDiagram, current.reached);
   }
 
+  document.getElementById("prev").disabled = step === 0;
+  document.getElementById("next").disabled = step === views.length - 1;
   document.getElementById("flow").replaceChildren(flowDiagram);
   document.getElementById("residual").replaceChildren(residualDiagram);
   showStepNote(stepNote(view, flow));
 }
 
-// the note under the diagrams for a view: one explanation, in reading order, and the edges (or nodes) it's about in
-// each diagram ({diagram: "flow" or "residual", from, to} or {diagram, node}), which hovering the note points out
+// the note for a view: its text, and the edges or nodes it points to ({diagram, from, to} or {diagram, node})
 function stepNote(view, flow) {
   const current = steps[view.step];
   const edge = (id) => edges.find((e) => e.id === id);
   const name = (from, to) => `${from} → ${to}`;
   const inFlow = (e) => ({diagram: "flow", from: e.u, to: e.v});
-  const forwardArc = (e) => ({diagram: "residual", from: e.u, to: e.v}); // room left
-  const backwardArc = (e) => ({diagram: "residual", from: e.v, to: e.u}); // flow that could be undone
+  const forwardArc = (e) => ({diagram: "residual", from: e.u, to: e.v});
+  const backwardArc = (e) => ({diagram: "residual", from: e.v, to: e.u});
 
   if (view.step === 0) {
     const e = edges[0];
@@ -580,52 +568,59 @@ function stepNote(view, flow) {
   };
 }
 
-// shows the note under the diagrams (making it the first time). Hovering it, focusing it or tapping it points out its targets.
+// shows the note (making it the first time)
 let noteTargets = [];
 function showStepNote({text, targets}) {
   let note = document.getElementById("flow-note");
   if (!note) {
     note = document.createElement("div");
     note.id = "flow-note";
-    note.tabIndex = 0; // keyboard users can focus it to see the pointers
     document.getElementById("diagrams").after(note);
-    note.addEventListener("mouseenter", () => drawNotePointers(true));
-    note.addEventListener("mouseleave", () => drawNotePointers(false));
-    note.addEventListener("focus", () => drawNotePointers(true));
-    note.addEventListener("blur", () => drawNotePointers(false));
-    note.addEventListener("click", () => drawNotePointers(!document.querySelector("#note-pointers *")));
+    // the pointers are drawn over the page, so they follow any change in layout
+    new ResizeObserver(() => { placeNote(); drawNotePointers(); }).observe(document.body);
   }
   noteTargets = targets;
-  const hint = Object.assign(document.createElement("span"), {className: "hint", textContent: "Hover here to point them out."});
-  hint.hidden = !targets.length;
-  note.replaceChildren(text, hint);
+  note.replaceChildren(text);
   placeNote();
-  drawNotePointers(note.matches(":hover"));
+  drawNotePointers();
 }
 
-// centers the note under the two diagrams, straddling both
+// centers the note under the diagrams, or beside them when they're stacked
 function placeNote() {
   const note = document.getElementById("flow-note");
   const panels = [...document.querySelectorAll("#diagrams section")].map((p) => p.getBoundingClientRect());
   if (!note || !panels.length) return;
   const [left, right] = [d3.min(panels, (r) => r.left), d3.max(panels, (r) => r.right)];
+  const stacked = panels.length > 1 && panels[1].top >= panels[0].bottom - 1;
+  const room = document.getElementById("diagrams").getBoundingClientRect().right - right - 24;
+  note.classList.toggle("beside", stacked);
+  if (stacked) {
+    const width = Math.max(180, Math.min(360, room));
+    const parent = note.offsetParent;
+    const origin = (parent && getComputedStyle(parent).position !== "static" ? parent : document.documentElement).getBoundingClientRect();
+    Object.assign(note.style, {position: "absolute", boxSizing: "border-box", width: `${width}px`, marginLeft: "0", left: `${right + 24 - origin.left}px`});
+    const [top, bottom] = [d3.min(panels, (r) => r.top), d3.max(panels, (r) => r.bottom)];
+    note.style.top = `${(top + bottom) / 2 - note.offsetHeight / 2 - origin.top}px`;
+    return;
+  }
+  Object.assign(note.style, {position: "", boxSizing: "", left: "", top: ""});
   const width = Math.min(640, right - left);
   note.style.width = `${width}px`;
   note.style.marginLeft = `${(left + right) / 2 - width / 2 - note.parentElement.getBoundingClientRect().left}px`;
 }
 
-// speech-bubble tails from the note to each target, with a rounded outline around it; drawn over the page, or cleared
-function drawNotePointers(show) {
+// speech-bubble tails from the note to each target, with an outline around it
+function drawNotePointers() {
   let overlay = document.getElementById("note-pointers");
   if (!overlay) overlay = d3.select("body").append("svg").attr("id", "note-pointers").node();
   const svg = d3.select(overlay).html("");
   const note = document.getElementById("flow-note");
-  if (!show || !note) return;
-  const page = document.documentElement.getBoundingClientRect(); // page coordinates, so the drawing scrolls with the page
+  if (!note) return;
+  const page = document.documentElement.getBoundingClientRect();
   svg.attr("width", document.documentElement.scrollWidth).attr("height", document.documentElement.scrollHeight);
   const box = note.getBoundingClientRect();
 
-  // where each target is, with a rounded outline around it in the note's style (so it doesn't look like a node)
+  // each target's outline (rounded, so it doesn't look like a node)
   const pad = 3;
   const found = noteTargets.map((target) => {
     const diagram = d3.select(`#${target.diagram} svg`);
@@ -638,27 +633,35 @@ function drawNotePointers(show) {
     return {outline, x: outline.x + outline.width / 2, y: outline.y + outline.height / 2};
   }).filter(Boolean);
 
-  // each tail starts on the note's nearest edge, under its target as far as it can; tails are spread at least 26px
-  // apart, in the same left-to-right order as their targets, so they don't pile up
-  const [left, right] = [box.left - page.left + 16, box.right - page.left - 16];
-  for (const side of [true, false]) { // targets above the note, then below it
-    const group = found.filter((t) => (t.y < box.top - page.top) === side).sort((a, b) => a.x - b.x);
-    group.forEach((t, i) => { t.baseX = Math.max(left + i * 26, Math.min(right - (group.length - 1 - i) * 26, t.x)); });
-    for (let i = 1; i < group.length; i++) group[i].baseX = Math.max(group[i].baseX, group[i - 1].baseX + 26);
-    for (const t of group) t.baseY = (side ? box.top : box.bottom) - page.top;
+  // tails start on the note's nearest edge, near their targets but at least 26px apart, in the targets' order
+  const spread = (group, along, from, to) => {
+    group.sort((a, b) => a[along] - b[along]);
+    group.forEach((t, i) => { t.base = Math.max(from + i * 26, Math.min(to - (group.length - 1 - i) * 26, t[along])); });
+    for (let i = 1; i < group.length; i++) group[i].base = Math.max(group[i].base, group[i - 1].base + 26);
+  };
+  if (note.classList.contains("beside")) {
+    spread(found, "y", box.top - page.top + 16, box.bottom - page.top - 16);
+    for (const t of found) [t.baseX, t.baseY, t.vertical] = [box.left - page.left, t.base, true];
+  } else {
+    for (const above of [true, false]) {
+      const group = found.filter((t) => (t.y < box.top - page.top) === above);
+      spread(group, "x", box.left - page.left + 16, box.right - page.left - 16);
+      for (const t of group) [t.baseX, t.baseY] = [t.base, (above ? box.top : box.bottom) - page.top];
+    }
   }
 
-  for (const {outline, x, y, baseX, baseY} of found) {
+  for (const {outline, x, y, baseX, baseY, vertical} of found) {
     const [dx, dy] = [x - baseX, y - baseY];
-    const toEdge = Math.min(Math.abs(outline.width / 2 / (dx || 1e-9)), Math.abs(outline.height / 2 / (dy || 1e-9))); // center to outline
+    const toEdge = Math.min(Math.abs(outline.width / 2 / (dx || 1e-9)), Math.abs(outline.height / 2 / (dy || 1e-9)));
     const [tipX, tipY] = [x - dx * toEdge, y - dy * toEdge];
+    const [ox, oy] = vertical ? [0, 7] : [7, 0]; // half the tail's base
     svg.append("path")
-      .attr("d", `M${baseX - 7},${baseY}L${tipX},${tipY}L${baseX + 7},${baseY}`)
-      .attr("fill", "white").attr("fill-opacity", 0.6) // see-through, so the diagram still shows behind it
+      .attr("d", `M${baseX - ox},${baseY - oy}L${tipX},${tipY}L${baseX + ox},${baseY + oy}`)
+      .attr("fill", "white").attr("fill-opacity", 0.6)
       .attr("stroke", "#444").attr("stroke-width", 1.5).attr("stroke-linejoin", "round");
-    // covers the note's border where the tail meets it, so the two read as one shape
+    // hides the note's border where the tail joins it
     svg.append("line")
-      .attr("x1", baseX - 6).attr("x2", baseX + 6).attr("y1", baseY).attr("y2", baseY)
+      .attr("x1", baseX - ox * 6 / 7).attr("x2", baseX + ox * 6 / 7).attr("y1", baseY - oy * 6 / 7).attr("y2", baseY + oy * 6 / 7)
       .attr("stroke", "white").attr("stroke-width", 3);
     svg.append("rect")
       .attr("x", outline.x).attr("y", outline.y).attr("width", outline.width).attr("height", outline.height)
@@ -667,9 +670,7 @@ function drawNotePointers(show) {
   }
 }
 
-// the minimum cut on the map: the frontier between stations freight can still reach (reachable[i] true) and the rest.
-// A Voronoi diagram gives each station the area closest to it; the frontier is every border between a reachable
-// station's area and an unreachable one's, so every cut link crosses it. Returns the frontier as continuous lines.
+// the minimum cut as lines: the borders between the Voronoi cells of reachable points and the rest
 function frontierLines(points, reachable, width, height) {
   const voronoi = d3.Delaunay.from(points).voronoi([0, 0, width, height]);
   const key = ([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`;
@@ -677,9 +678,8 @@ function frontierLines(points, reachable, width, height) {
 
   for (let i = 0; i < points.length; i++) {
     for (const j of voronoi.delaunay.neighbors(i)) {
-      if (j < i || reachable[i] === reachable[j]) continue; // each pair once, and only across the frontier
+      if (j < i || reachable[i] === reachable[j]) continue;
 
-      // the border between two areas is the two corners their outlines share
       const cornersOfJ = new Set(voronoi.cellPolygon(j).map(key));
       const shared = new Map(voronoi.cellPolygon(i).filter((p) => cornersOfJ.has(key(p))).map((p) => [key(p), p]));
       const [a, b] = shared.values();
@@ -689,16 +689,15 @@ function frontierLines(points, reachable, width, height) {
   return joinSegments(segments, key);
 }
 
-// joins segments that meet end to end into continuous lines (so they can be drawn as smooth curves)
+// joins segments that meet end to end into lines
 function joinSegments(segments, key) {
   const unused = new Set(segments);
   const lines = [];
 
   for (const first of segments) {
-    if (!unused.delete(first)) continue; // already part of a line
+    if (!unused.delete(first)) continue;
     const line = [...first];
 
-    // keep attaching any unused segment that touches either end of the line
     let grew = true;
     while (grew) {
       grew = false;
@@ -719,12 +718,11 @@ function joinSegments(segments, key) {
 }
 
 // ~~ shared map drawing (rail map and Seattle map) ~~
-const LABEL_OFFSET = {left: [-8, 4, "end"], right: [8, 4, "start"], below: [0, 18, "middle"], above: [0, -10, "middle"]};
+const LABEL_OFFSET = {left: [-8, 4, "end"], right: [8, 4, "start"], below: [0, 18, "middle"]};
 const formatNumber = d3.format(",");
 
-// a tooltip box that follows the pointer over a map container
 function createTooltip(container) {
-  container.style.position = "relative"; // the tooltip is positioned relative to this
+  container.style.position = "relative";
   return d3.create("div")
     .style("position", "absolute")
     .style("pointer-events", "none")
@@ -734,9 +732,7 @@ function createTooltip(container) {
     .style("display", "none");
 }
 
-// draws links on a map, all the same width: gray when unused, light blue when carrying flow (steelblue if highlighted),
-// gold on the minimum cut, red when destroyed or closed,
-// with a red halo when capacity is reduced; plus a wide invisible line for the pointer
+// draws map links, colored by state, plus a wide invisible line for the pointer
 const LINK_WIDTH = 3;
 function drawLinks(svg, links, point, {normal, current, flow, highlight = () => false, cut = () => false, tooltip, tooltipText, onClick, shape = (e) => [point(e.u), point(e.v)]}) {
   const groups = svg.append("g").selectAll("g").data(links).join("g")
@@ -747,7 +743,7 @@ function drawLinks(svg, links, point, {normal, current, flow, highlight = () => 
     .on("mouseleave", () => tooltip.style("display", "none"));
   if (onClick) groups.style("cursor", "pointer").on("click", (event, e) => onClick(e));
 
-  // each link's shape (pixel points; a straight line unless given), shifted sideways by its offset so parallel roads don't overlap
+  // shifted sideways by its offset, so parallel roads don't overlap
   const outline = (e) => d3.line()(shiftSideways(shape(e), e.offset ?? 0, e.taper ?? 0));
   const line = (stroke, strokeWidth) => groups.append("path")
     .attr("d", outline)
@@ -758,12 +754,11 @@ function drawLinks(svg, links, point, {normal, current, flow, highlight = () => 
   line(COLORS.lost, (e) => (current(e) === 0 ? LINK_WIDTH : current(e) < normal(e) ? LINK_WIDTH + 6 : 0));
   line(COLORS.unused, (e) => (current(e) > 0 ? LINK_WIDTH : 0));
   line((e) => (highlight(e) ? COLORS.path : COLORS.flow), (e) => (flow(e) > 0 || highlight(e) ? LINK_WIDTH : 0));
-  line(COLORS.cut, (e) => (cut(e) ? LINK_WIDTH : 0)); // links on the minimum cut, when it's shown
+  line(COLORS.cut, (e) => (cut(e) ? LINK_WIDTH : 0));
   line("transparent", 16);
 }
 
-// shifts a line of points sideways by `offset` pixels (to the right of its direction, as drawn on screen);
-// with `taper`, the shift fades to nothing over that many pixels at each end, so the line still meets its endpoints
+// shifts a line sideways by `offset` pixels, fading to nothing over `taper` pixels at each end
 function shiftSideways(points, offset, taper = 0) {
   if (!offset) return points;
   const along = [0, ...d3.cumsum(d3.pairs(points, ([ax, ay], [bx, by]) => Math.hypot(bx - ax, by - ay)))];
@@ -776,15 +771,14 @@ function shiftSideways(points, offset, taper = 0) {
   });
 }
 
-// draws the minimum cut on a map, as a smooth line between the places in `reached` and the rest
 function drawFrontier(svg, places, point, reached, width, height) {
   const lines = frontierLines(places.map((p) => point(p.id)), places.map((p) => reached.has(p.id)), width, height);
-  svg.append("path") // above the links, below the places
+  svg.append("path")
     .attr("d", lines.map((line) => d3.line().curve(d3.curveBasis)(line)).join(""))
     .call(styleCutLine);
 }
 
-// draws places as dots; places with a name and label get their name beside them
+// places as dots, named if they have a label
 function drawPlaces(svg, places, point, radius, fill) {
   const groups = svg.append("g").attr("pointer-events", "none").selectAll("g").data(places).join("g")
     .attr("transform", (p) => `translate(${point(p.id)})`);
@@ -795,16 +789,16 @@ function drawPlaces(svg, places, point, radius, fill) {
     .attr("stroke", "black")
     .attr("stroke-width", 2);
 
-  groups.filter((p) => p.name)
+  groups.filter((p) => p.label)
     .append("text")
     .attr("x", (p) => LABEL_OFFSET[p.label][0])
     .attr("y", (p) => LABEL_OFFSET[p.label][1])
     .attr("text-anchor", (p) => LABEL_OFFSET[p.label][2])
-    .attr("stroke", "white").attr("stroke-width", 3).attr("paint-order", "stroke") // white outline keeps names readable over lines
-    .text((p) => p.name);
+    .attr("stroke", "white").attr("stroke-width", 3).attr("paint-order", "stroke")
+    .text((p) => p.id);
 }
 
-// the point a fraction of the way along a line of points (halfway by default)
+// the point a fraction of the way along a line
 function halfway(points, fraction = 0.5) {
   const pieces = d3.pairs(points, ([ax, ay], [bx, by]) => Math.hypot(bx - ax, by - ay));
   let left = d3.sum(pieces) * fraction;
@@ -815,36 +809,39 @@ function halfway(points, fraction = 0.5) {
   return points.at(-1);
 }
 
-// the score above a map: a line of text and a bar showing a share (0 to 1)
 function showScore(textId, barId, text, share) {
   document.getElementById(textId).textContent = text;
   document.querySelector(`#${barId} div`).style.width = `${share * 100}%`;
 }
 
-// draws the rail map, and the score above it: the reader's strikes, or a step of the algorithm (on the undamaged network)
+// the rail map and score: the reader's strikes, or a step of the algorithm
 function drawMap() {
   if (!europe) return;
   const container = document.getElementById("map");
   const tooltip = createTooltip(container);
   const width = container.clientWidth;
   const height = width * 0.75;
+  const margin = Math.min(80, width * 0.15); // room for names at the edges
   const projection = d3.geoConicConformal().rotate([-25, 0])
-    .fitExtent([[80, 30], [width - 80, height - 30]], {type: "MultiPoint", coordinates: stations.map((s) => [s.lon, s.lat])});
+    .fitExtent([[margin, 30], [width - margin, height - 30]], {type: "MultiPoint", coordinates: stations.map((s) => [s.lon, s.lat])});
   const point = (id) => projection([stationById.get(id).lon, stationById.get(id).lat]);
   const stepping = railStep !== null;
   const result = stepping ? undamagedSteps[railStep] : solveRail(destroyed);
   const finished = stepping && railStep === undamagedSteps.length - 1;
-  const route = (result.path ?? []).filter((arc) => arc.to !== "sink"); // the route added at this step
+  const route = (result.path ?? []).filter((arc) => arc.to !== "sink");
   const onRoute = new Set(route.map((arc) => arc.edge));
   const isDestroyed = (e) => !stepping && destroyed.has(e.id);
   const spent = d3.sum(railLinks.filter((e) => destroyed.has(e.id)), (e) => e.c);
-  // the reader found a minimum cut: nothing gets through, for no more than the maximum flow (any minimum cut counts)
+  // any minimum cut counts: nothing gets through, for no more than the maximum flow
   const solved = !stepping && destroyed.size > 0 && result.total === 0 && spent === undamaged.total;
   const showCut = finished || solved;
-  const onCut = (e) => (finished ? minCut.has(e.id) : solved && destroyed.has(e.id));
+  const onRailCut = (e) => (finished ? minCut.has(e.id) : solved && destroyed.has(e.id));
+  // links carrying more than they would undamaged
+  const rerouted = (e) => !stepping && !solved && destroyed.size > 0 && (result.flow[e.id] ?? 0) > (undamaged.flow[e.id] ?? 0);
   const countryColors = {ussr: "#f6e3e3", sat: "#e6ebf2", other: "#f3f3f1"};
 
-  const svg = d3.create("svg").attr("width", width).attr("height", height);
+  const svg = d3.create("svg").attr("width", width).attr("height", height)
+    .attr("font-size", Math.min(16, Math.max(10, width / 30)));
 
   svg.append("g").selectAll("path").data(europe.features).join("path")
     .attr("d", d3.geoPath(projection))
@@ -855,14 +852,14 @@ function drawMap() {
     normal: (e) => e.c,
     current: (e) => (isDestroyed(e) ? 0 : e.c),
     flow: (e) => result.flow[e.id] ?? 0,
-    highlight: (e) => onRoute.has(e.id),
-    cut: (e) => showCut && onCut(e),
+    highlight: (e) => onRoute.has(e.id) || rerouted(e),
+    cut: (e) => showCut && onRailCut(e),
     tooltip,
-    tooltipText: (e) => (isDestroyed(e) ? `destroyed (${e.c} kt)` : `${result.flow[e.id]}/${e.c} kt`), // flow/capacity
+    tooltipText: (e) => (isDestroyed(e) ? `destroyed (${e.c} kt)` : `${result.flow[e.id]}/${e.c} kt`),
     onClick: stepping ? undefined : (e) => toggleLink(e.id)
   });
 
-  // the link this step's route fills, labeled with its flow/capacity
+  // labels the link this step's route fills
   if (route.length) {
     const full = railLinks.find((e) => e.id === d3.least(route, (arc) => arc.room).edge);
     const [[x1, y1], [x2, y2]] = [point(full.u), point(full.v)];
@@ -879,7 +876,8 @@ function drawMap() {
   if (showCut) drawFrontier(svg, stations, point, result.reached, width, height);
 
   const isEndpoint = (s) => s.id === source || destinations.includes(s.id);
-  drawPlaces(svg, stations, point, (s) => (isEndpoint(s) ? 7 : 4), (s) => (destinations.includes(s.id) ? "white" : "black"));
+  const dot = Math.max(0.5, Math.min(1, width / 500));
+  drawPlaces(svg, stations, point, (s) => (isEndpoint(s) ? 7 : 4) * dot, (s) => (destinations.includes(s.id) ? "white" : "black"));
 
   container.replaceChildren(svg.node(), tooltip.node());
 
@@ -891,15 +889,16 @@ function drawMap() {
       : `Getting through: ${result.total} of ${undamaged.total} kt/day (${Math.round(share * 100)}%) · Destroyed: ${spent} kt/day`, share);
   document.getElementById("score").classList.toggle("solved", solved);
   if (stepping) showRailStep(result, route, finished, spent);
+  document.getElementById("rail-prev").disabled = railStep === 0;
+  document.getElementById("rail-next").disabled = finished;
 }
 
-// the caption for a step of the algorithm
 function showRailStep(result, route, finished, spent) {
   let caption;
   if (railStep === 0) caption = "Every segment starts empty. Each step finds the shortest route from Moscow to any destination that still has room.";
   else if (!finished) {
     const added = result.total - undamagedSteps[railStep - 1].total;
-    caption = `Route ${railStep}: Moscow to ${stationById.get(route.at(-1).to).name}, ${route.length} segments. ` +
+    caption = `Route ${railStep}: Moscow to ${route.at(-1).to}, ${route.length} segments. ` +
       `Adds ${added} kt/day.`;
   } else {
     const cut = railLinks.filter((e) => minCut.has(e.id));
@@ -909,7 +908,6 @@ function showRailStep(result, route, finished, spent) {
   document.getElementById("rail-caption").textContent = caption;
 }
 
-// how the reader's own strikes compare with the minimum cut
 function yourStrikes(spent) {
   const left = solveRail(destroyed).total;
   return left > 0
@@ -917,11 +915,13 @@ function yourStrikes(spent) {
     : ` Your strikes destroyed ${spent} kt/day and stopped everything${spent === undamaged.total ? ", as cheaply as possible" : ""}.`;
 }
 
-// switches between the puzzle and stepping through the algorithm
+// switches between the puzzle and the steps
 function setRailStepping(on) {
   railStep = on ? 0 : null;
-  document.getElementById("rail-puzzle").hidden = on; // the puzzle's buttons, or the stepping ones
+  document.getElementById("rail-mode").textContent = on ? "Back to the puzzle" : "Show the answer, step by step";
+  document.getElementById("rail-puzzle").hidden = on;
   document.getElementById("rail-steps").hidden = !on;
+  document.getElementById("rail-caption").hidden = !on;
   drawMap();
 }
 function goToRailStep(i) {
@@ -930,78 +930,72 @@ function goToRailStep(i) {
 }
 
 // ~~ Seattle data: regional highways between Lynnwood and Tukwila ~~
-// highway junctions; the ones with a name (and label: where the name goes) are named on the map
+// highway junctions: places are labeled (label: where the name goes); the rest are crossings of two roads
 const junctions = [
-  {id: "LYN", lon: -122.2646, lat: 47.8286, name: "Lynnwood", label: "right"},
-  {id: "I104", lon: -122.3177, lat: 47.7773, roads: ["I-5", "SR 104"]},
-  {id: "A104", lon: -122.3461, lat: 47.7794, roads: ["SR 99", "SR 104"]},
-  {id: "NGT", lon: -122.3296, lat: 47.7058, name: "Northgate", label: "right"},
-  {id: "N75", lon: -122.3216, lat: 47.6831, roads: ["I-5", "SR 522"]},
-  {id: "ROA", lon: -122.3225, lat: 47.6426, roads: ["I-5", "SR 520"]},
-  {id: "DTN", lon: -122.3298, lat: 47.6072, name: "Downtown", label: "left"},
-  {id: "I90W", lon: -122.3209, lat: 47.5905, roads: ["I-5", "I-90"]},
-  {id: "TUNS", lon: -122.3376, lat: 47.5889, roads: ["SR 99", "SR 519"]},
-  {id: "S599", lon: -122.2951, lat: 47.4979, roads: ["SR 99", "SR 599"]},
-  {id: "I599", lon: -122.2719, lat: 47.4781, roads: ["I-5", "SR 599"]},
-  {id: "TUK", lon: -122.2642, lat: 47.4628, name: "Tukwila", label: "left"},
-  {id: "BOT", lon: -122.1843, lat: 47.7603, name: "Bothell", label: "right"},
-  {id: "BEL", lon: -122.1883, lat: 47.6301, name: "Bellevue", label: "right"},
-  {id: "I90E", lon: -122.1754, lat: 47.5815, roads: ["I-405", "I-90"]},
-  {id: "REN", lon: -122.2167, lat: 47.468, name: "Renton", label: "right"}
+  {id: "Lynnwood", lon: -122.2646, lat: 47.8286, label: "right"},
+  {id: "I-5 at SR 104", lon: -122.3177, lat: 47.7773, roads: ["I-5", "SR 104"]},
+  {id: "SR 99 at SR 104", lon: -122.3461, lat: 47.7794, roads: ["SR 99", "SR 104"]},
+  {id: "Northgate", lon: -122.3296, lat: 47.7058, label: "right"},
+  {id: "I-5 at SR 522", lon: -122.3216, lat: 47.6831, roads: ["I-5", "SR 522"]},
+  {id: "I-5 at SR 520", lon: -122.3225, lat: 47.6426, roads: ["I-5", "SR 520"]},
+  {id: "Downtown", lon: -122.3298, lat: 47.6072, label: "left"},
+  {id: "I-5 at I-90", lon: -122.3209, lat: 47.5905, roads: ["I-5", "I-90"]},
+  {id: "SR 99 at SR 519", lon: -122.3376, lat: 47.5889, roads: ["SR 99", "SR 519"]},
+  {id: "SR 99 at SR 599", lon: -122.2951, lat: 47.4979, roads: ["SR 99", "SR 599"]},
+  {id: "I-5 at SR 599", lon: -122.2719, lat: 47.4781, roads: ["I-5", "SR 599"]},
+  {id: "Tukwila", lon: -122.2642, lat: 47.4628, label: "left"},
+  {id: "Bothell", lon: -122.1843, lat: 47.7603, label: "right"},
+  {id: "Bellevue", lon: -122.1883, lat: 47.6301, label: "right"},
+  {id: "I-405 at I-90", lon: -122.1754, lat: 47.5815, roads: ["I-405", "I-90"]},
+  {id: "Renton", lon: -122.2167, lat: 47.468, label: "right"}
 ];
 const junctionById = new Map(junctions.map((j) => [j.id, j]));
-// source and sink, by direction
-const SEATTLE_ENDS = {SB: ["LYN", "TUK"], NB: ["TUK", "LYN"]};
+const SEATTLE_ENDS = {SB: ["Lynnwood", "Tukwila"], NB: ["Tukwila", "Lynnwood"]};
 
-// the highways on the map, by their shapes in data/seattle-highways.geojson (`path`, [lon, lat] points, loaded below)
+// each road's shape (from u to v) in data/seattle-highways.geojson, loaded below
 const highwayById = new Map();
 
-// capacity, vehicles per hour per lane: about the highest flow WSDOT measures on Seattle-area freeways
-// (its Corridor Capacity Reports find 1,600–1,860), and a textbook estimate for roads with traffic signals
+// vehicles per hour per lane: about the highest flow WSDOT measures on local freeways (1,600-1,860), and a
+// textbook estimate for roads with traffic signals
 const FREEWAY = 1800;
 const ARTERIAL = 900;
 
-// the network: each road between two junctions, drawn along the highways in `links`, from u (the north end) to v.
-// Freeways are used one way, in the direction of travel (the express lanes run that way too);
-// the cross-town connectors (twoWay) can be used either way.
-// Lanes in each direction, from OpenStreetMap (the count over most of the road); [southbound, northbound] where they differ.
-// The express lanes aren't in that data: 4 is an estimate.
-// label: where its flow/capacity goes [fraction of the way along, x and y offsets (pixels, at 16px text), text-anchor, numbers on a second line];
-// graphLabel: the same, where it differs in the graph view
+// each road from u (the north end) to v, drawn along its shape in the data. Freeways run in the direction of
+// travel; twoWay connectors run either way. Lanes from OpenStreetMap, [southbound, northbound] where they differ;
+// the express lanes' 4 is an estimate.
+// label: [fraction along, x and y offsets at 16px, text-anchor, numbers on a second line]; graphLabel: in the graph
 const seattleRoads = [
-  ["LYN", "I104", "I-5", 4, ["LYN-I104"], [0.62, -8, 4, "end"]],
-  ["I104", "NGT", "I-5", [4, 5], ["I104-NGT"], [0.5, 8, 4, "start"]],
-  ["I104", "A104", "SR 104", 2, ["A104-I104"], [0.5, 0, -8, "middle"], {perLane: ARTERIAL, twoWay: true}],
-  ["A104", "TUNS", "SR 99", 3, ["A104-AURN", "AURN-AURS", "AURS-TUNS"], [0.3, -8, 4, "end"], {perLane: ARTERIAL, graphLabel: [0.5, -8, -4, "end", true]}],
-  ["NGT", "DTN", "Express lanes", 4, ["NGT-DTN"], [0.34, 14, 4, "start"], {offset: 8, graphLabel: [0.75, -8, -4, "end", true]}],
-  ["NGT", "N75", "I-5", 4, ["NGT-N75"], [0.5, 8, 4, "start"]],
-  ["N75", "ROA", "Ship Canal Bridge", 4, ["N75-N45", "N45-ROA"], [0.7, 8, 4, "start"], {graphLabel: [0.35, 8, 4, "start"]}],
-  ["ROA", "DTN", "I-5", 4, ["ROA-DTN"], [0.5, 8, 4, "start"]],
-  ["DTN", "I90W", "I-5", [3, 4], ["DTN-I90W"], [0.5, 8, 4, "start"]],
-  ["I90W", "TUNS", "SR 519", 2, ["I90W-TUNS"], [0.5, -20, 18, "end"], {perLane: ARTERIAL, twoWay: true}],
-  ["I90W", "I599", "I-5", 5, ["I90W-I599"], [0.5, 8, 4, "start"]],
-  ["TUNS", "S599", "SR 99", 2, ["TUNS-S599"], [0.5, -8, 4, "end"], {graphLabel: [0.5, -8, -4, "end", true]}],
-  ["S599", "I599", "SR 599", 2, ["S599-I599"], [0.2, -8, -6, "end"]],
-  ["I599", "TUK", "I-5", 6, ["I599-TUK"], [0.2, -8, -4, "end"]],
-  ["LYN", "BOT", "I-405", 3, ["LYN-BOT"], [0.65, 8, -6, "start", true]],
-  ["BOT", "N75", "SR 522", 2, ["BOT-LFP", "LFP-N75"], [0.3, 0, -8, "middle"], {perLane: ARTERIAL, twoWay: true}],
-  ["BOT", "BEL", "I-405", 5, ["BOT-KIR", "KIR-BEL"], [0.5, 8, -4, "start", true]],
-  ["ROA", "BEL", "SR 520", 3, ["ROA-BEL"], [0.55, 0, -8, "middle"], {twoWay: true, graphLabel: [0.5, 0, 18, "middle"]}],
-  ["BEL", "I90E", "I-405", [5, 4], ["BEL-I90E"], [0.5, 8, -4, "start", true]],
-  ["I90W", "I90E", "I-90", 4, ["I90W-I90E"], [0.6, 0, 18, "middle"], {twoWay: true}],
-  ["I90E", "REN", "I-405", 3, ["I90E-REN"], [0.5, 8, -4, "start", true]],
-  ["REN", "TUK", "I-405", 4, ["REN-TUK"], [0.2, 8, 22, "start"]]
-].map(([u, v, name, lanes, links, label, {perLane = FREEWAY, twoWay = false, offset = 0, graphLabel = label} = {}]) =>
-  ({id: `${u}-${v}`, u, v, name, lanes, perLane, links, label, graphLabel, twoWay, offset, taper: 20})); // taper: shifted roads meet their junctions
+  ["Lynnwood", "I-5 at SR 104", "I-5", 4, [0.62, -8, 4, "end"]],
+  ["I-5 at SR 104", "Northgate", "I-5", [4, 5], [0.5, 8, 4, "start"]],
+  ["I-5 at SR 104", "SR 99 at SR 104", "SR 104", 2, [0.5, 0, -8, "middle"], {perLane: ARTERIAL, twoWay: true}],
+  ["SR 99 at SR 104", "SR 99 at SR 519", "SR 99", 3, [0.3, -8, 4, "end"], {perLane: ARTERIAL, graphLabel: [0.5, -8, -4, "end", true]}],
+  ["Northgate", "Downtown", "Express lanes", 4, [0.34, 14, 4, "start"], {offset: 8, graphLabel: [0.75, -8, -4, "end", true]}],
+  ["Northgate", "I-5 at SR 522", "I-5", 4, [0.5, 8, 4, "start"]],
+  ["I-5 at SR 522", "I-5 at SR 520", "Ship Canal Bridge", 4, [0.7, 8, 4, "start"], {graphLabel: [0.35, 8, 4, "start"]}],
+  ["I-5 at SR 520", "Downtown", "I-5", 4, [0.5, 8, 4, "start"]],
+  ["Downtown", "I-5 at I-90", "I-5", [3, 4], [0.5, 8, 4, "start"]],
+  ["I-5 at I-90", "SR 99 at SR 519", "SR 519", 2, [0.5, -20, 18, "end"], {perLane: ARTERIAL, twoWay: true}],
+  ["I-5 at I-90", "I-5 at SR 599", "I-5", 5, [0.5, 8, 4, "start"]],
+  ["SR 99 at SR 519", "SR 99 at SR 599", "SR 99", 2, [0.5, -8, 4, "end"], {graphLabel: [0.5, -8, -4, "end", true]}],
+  ["SR 99 at SR 599", "I-5 at SR 599", "SR 599", 2, [0.2, -8, -6, "end"]],
+  ["I-5 at SR 599", "Tukwila", "I-5", 6, [0.2, -8, -4, "end"]],
+  ["Lynnwood", "Bothell", "I-405", 3, [0.65, 8, -6, "start", true]],
+  ["Bothell", "I-5 at SR 522", "SR 522", 2, [0.3, 0, -8, "middle"], {perLane: ARTERIAL, twoWay: true}],
+  ["Bothell", "Bellevue", "I-405", 5, [0.5, 8, -4, "start", true]],
+  ["I-5 at SR 520", "Bellevue", "SR 520", 3, [0.55, 0, -8, "middle"], {twoWay: true, graphLabel: [0.5, 0, 18, "middle"]}],
+  ["Bellevue", "I-405 at I-90", "I-405", [5, 4], [0.5, 8, -4, "start", true]],
+  ["I-5 at I-90", "I-405 at I-90", "I-90", 4, [0.6, 0, 18, "middle"], {twoWay: true}],
+  ["I-405 at I-90", "Renton", "I-405", 3, [0.5, 8, -4, "start", true]],
+  ["Renton", "Tukwila", "I-405", 4, [0.2, 8, 22, "start"]]
+].map(([u, v, name, lanes, label, {perLane = FREEWAY, twoWay = false, offset = 0, graphLabel = label} = {}]) =>
+  ({id: `${u} to ${v}`, u, v, name, lanes, perLane, label, graphLabel, twoWay, offset, taper: 20}));
 
-// a road's capacity in the direction of travel ("SB" or "NB")
 function roadCapacity(road, direction) {
   const lanes = Array.isArray(road.lanes) ? road.lanes[direction === "SB" ? 0 : 1] : road.lanes;
   return lanes * road.perLane;
 }
 
-// Edmonds–Karp southbound ("SB", Lynnwood to Tukwila) or northbound ("NB", back again), without the closed roads.
-// A two-way road is two edges, one each way, each with the road's capacity; northbound, the one-way roads are turned around.
+// Edmonds-Karp southbound or northbound, without the closed roads; a two-way road is an edge each way
 function solveSeattle(direction, without = closed) {
   const edges = seattleRoads.filter((road) => !without.has(road.id)).flatMap((road) => {
     const c = roadCapacity(road, direction);
@@ -1015,23 +1009,21 @@ const roadOf = (edgeId) => seattleRoads.find((road) => edgeId.replace(/[<>]$/, "
 
 // map labels: [text, lon, lat, text-anchor]
 const WATER_LABELS = [["Puget Sound", -122.455, 47.7, "start"], ["Lake Washington", -122.255, 47.555, "middle"]];
-const SEATTLE_BOUNDS = {type: "MultiPoint", coordinates: [[-122.46, 47.443], [-122.1, 47.84]]}; // Lynnwood to Tukwila
+const SEATTLE_BOUNDS = {type: "MultiPoint", coordinates: [[-122.46, 47.443], [-122.1, 47.84]]};
 
 // ~~ Seattle state ~~
 let direction = "SB";
-let closed = new Set(); // ids of the roads the reader has closed
+let closed = new Set(); // road ids
 let seattleSteps = solveSeattle(direction);
-let openFlow = seattleSteps.at(-1); // the finished run with every road open, to compare closures with
+let openFlow = seattleSteps.at(-1); // every road open, to compare closures with
 let seattleStep = 0;
-let seattle = null; // map outlines, loaded below
-let seattleMorph = 0; // 0: the map, with real road shapes; 1: the graph, with straight edges; in between while animating
+let seattle = null; // map outlines
+let seattleMorph = 0; // 0: the map; 1: the graph
 let morphTimer = null;
+let experimenting = false; // closing roads, in the graph
 
-// switches the Seattle map to a graph (straight edges between junctions) and back, animating unless the reader
-// has asked their system to reduce motion
+// morphs the map to the graph and back (instantly, if the reader prefers reduced motion)
 function setSeattleGraph(on) {
-  const button = document.getElementById("seattle-graph");
-  if (button) button.textContent = on ? "Show as a map" : "Show as a graph";
   morphTimer?.stop();
   const [from, to] = [seattleMorph, on ? 1 : 0];
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
@@ -1047,28 +1039,27 @@ function setSeattleGraph(on) {
   });
 }
 
-// where each junction goes in the graph view, as fractions of the map's width and height: SR 99 on the left,
-// I-5 in the middle, I-405 on the right, with crossings level across them, like the diagrams
+// junctions in the graph, as fractions of the width and height: SR 99, I-5 and I-405 in columns
 const GRAPH_LAYOUT = {
-  LYN: [0.6, 0.03],
-  A104: [0.2, 0.13], I104: [0.44, 0.13],
-  BOT: [0.76, 0.2],
-  NGT: [0.44, 0.27], N75: [0.44, 0.37],
-  ROA: [0.44, 0.48], BEL: [0.76, 0.48],
-  DTN: [0.44, 0.58],
-  TUNS: [0.2, 0.68], I90W: [0.44, 0.68], I90E: [0.76, 0.68],
-  S599: [0.2, 0.83], I599: [0.44, 0.88], REN: [0.76, 0.88],
-  TUK: [0.6, 0.96]
+  "Lynnwood": [0.6, 0.03],
+  "SR 99 at SR 104": [0.2, 0.13], "I-5 at SR 104": [0.44, 0.13],
+  "Bothell": [0.76, 0.2],
+  "Northgate": [0.44, 0.27], "I-5 at SR 522": [0.44, 0.37],
+  "I-5 at SR 520": [0.44, 0.48], "Bellevue": [0.76, 0.48],
+  "Downtown": [0.44, 0.58],
+  "SR 99 at SR 519": [0.2, 0.68], "I-5 at I-90": [0.44, 0.68], "I-405 at I-90": [0.76, 0.68],
+  "SR 99 at SR 599": [0.2, 0.83], "I-5 at SR 599": [0.44, 0.88], "Renton": [0.76, 0.88],
+  "Tukwila": [0.6, 0.96]
 };
 
-// a road's real shape as `count` evenly spaced points, remembered for each map width
+// a road's shape as `count` evenly spaced points, cached per map width
 const resampled = new Map();
 function evenPoints(key, points, count) {
   if (!resampled.has(key)) resampled.set(key, d3.range(count).map((i) => halfway(points, i / (count - 1))));
   return resampled.get(key);
 }
 
-// draws the Seattle map at the current step, and the caption and running total beside it
+// the Seattle map at the current step, and the caption, total and bar
 function drawSeattle() {
   if (!seattle) return;
   const container = document.getElementById("seattle-map");
@@ -1076,8 +1067,8 @@ function drawSeattle() {
   const width = container.clientWidth;
   const projection = d3.geoMercator().fitWidth(width, SEATTLE_BOUNDS);
   const height = Math.round(d3.geoPath(projection).bounds(SEATTLE_BOUNDS)[1][1]);
-  const fontSize = Math.min(14, Math.max(10, width / 38)); // smaller text on a phone
-  // a junction's place on screen: where it really is on the map, where the graph layout puts it, or in between
+  const fontSize = Math.min(14, Math.max(10, width / 38));
+  // positions and shapes, between the map (t = 0) and the graph (t = 1)
   const t = d3.easeCubicInOut(seattleMorph);
   const onMap = (id) => projection([junctionById.get(id).lon, junctionById.get(id).lat]);
   const point = (id) => {
@@ -1085,9 +1076,8 @@ function drawSeattle() {
     const [fx, fy] = GRAPH_LAYOUT[id];
     return [x + (fx * width - x) * t, y + (fy * height - y) * t];
   };
-  // a road's shape on screen, from u to v: its real shape on the map, a straight edge in the graph, or in between
   const along = (road) => {
-    const real = () => joinPaths(road.links.map((id) => highwayById.get(id).path), junctionById.get(road.u)).map((p) => projection(p));
+    const real = () => highwayById.get(road.id).map((p) => projection(p));
     if (t === 0) return real();
     const curved = evenPoints(`${road.id} ${width}`, real(), 80);
     const [[x1, y1], [x2, y2]] = [point(road.u), point(road.v)];
@@ -1096,12 +1086,12 @@ function drawSeattle() {
       return [x + (x1 + (x2 - x1) * f - x) * t, y + (y1 + (y2 - y1) * f - y) * t];
     });
   };
-  // shifted as drawn: the express lanes sit beside I-5, and in the graph swing further out, as their own bypass
+  // the express lanes sit beside I-5, further out in the graph
   const offsetOf = (road) => road.offset * (1 + 2.5 * t);
   const taperOf = (road) => road.taper * (1 + t);
   const shape = (road) => shiftSideways(along(road), offsetOf(road), taperOf(road));
   const labelOf = (road) => (t > 0.5 ? road.graphLabel : road.label);
-  // junction dots grow into graph nodes: white circles, like the diagrams
+  // junction dots grow into white nodes
   const nodeRadius = (r) => r + t * 3;
   const nodeFill = d3.interpolateRgb("black", "white")(t);
 
@@ -1110,21 +1100,14 @@ function drawSeattle() {
   const onPath = new Set((current.path ?? []).map((arc) => roadOf(arc.edge).id));
   const capacity = (road) => roadCapacity(road, direction);
   const flow = (road) => netFlow(current, road);
-  // after closures, the roads that picked up traffic: drawn like a route, in the darker blue
+  // roads that picked up traffic after closures
   const rerouted = new Set(finished ? reroutedRoads(current).map((road) => road.id) : []);
   const blue = (road) => onPath.has(road.id) || rerouted.has(road.id);
-  // on the minimum cut: open roads leading from a junction the last search reached to one it didn't (a one-way road
-  // the other way round crosses the line too, but isn't part of the cut)
-  const cut = (road) => {
-    if (!finished || closed.has(road.id) || !isCut(road, current.reached)) return false;
-    const from = direction === "SB" ? road.u : road.v;
-    return road.twoWay || current.reached.has(from);
-  };
+  const cut = (road) => finished && onCut(road, current.reached);
 
   const svg = d3.create("svg").attr("width", width).attr("height", height).attr("font-size", fontSize);
 
-  // water, with land on top (lakes, rivers and the Ship Canal are holes in it); it fades out in the graph,
-  // whose layout isn't geographic
+  // water under land (lakes are holes in it), fading out in the graph
   const basemap = svg.append("g").attr("opacity", 1 - t);
   basemap.append("rect").attr("width", width).attr("height", height).attr("fill", "#dceaf5");
   basemap.append("g").selectAll("path").data(seattle.features).join("path")
@@ -1137,24 +1120,22 @@ function drawSeattle() {
     .text(([text]) => text);
 
   drawLinks(svg, seattleRoads.map((road) => ({...road, offset: offsetOf(road), taper: taperOf(road)})), null, {
-    shape: along, // drawLinks shifts it by the offset
+    shape: along,
     normal: capacity,
-    current: (road) => (closed.has(road.id) ? 0 : capacity(road)), // closed roads are drawn red, like destroyed rail links
+    current: (road) => (closed.has(road.id) ? 0 : capacity(road)),
     flow,
     highlight: blue,
     cut,
     tooltip,
-    // roads can be closed and reopened at the last step, once the reader has seen how the algorithm got there
     tooltipText: (road) => closed.has(road.id)
-      ? `${road.name}: closed` + (finished ? " (click to reopen)" : "")
-      : `${road.name}: ${formatNumber(flow(road))}/${formatNumber(capacity(road))} vehicles/hour` + (road.twoWay ? " (either way)" : "") + (finished ? " (click to close)" : ""),
-    onClick: finished ? toggleRoad : null
+      ? `${road.name}: closed` + (experimenting ? " (click to reopen)" : "")
+      : `${road.name}: ${formatNumber(flow(road))}/${formatNumber(capacity(road))} vehicles/hour` + (road.twoWay ? " (either way)" : "") + (experimenting ? " (click to close)" : ""),
+    onClick: experimenting ? toggleRoad : null
   });
 
-  // arrowheads at the ends of the roads, like the diagrams: at the end traffic heads for on a one-way road,
-  // at both ends of a two-way road. Each tip touches the junction's dot.
+  // arrowheads where traffic arrives (both ends of a two-way road), touching the junction's dot
   const [source, sink] = SEATTLE_ENDS[direction];
-  const dotRadius = (id) => nodeRadius(id === source || id === sink ? 5 : junctionById.get(id).name ? 4 : 2.5);
+  const dotRadius = (id) => nodeRadius(id === source || id === sink ? 8 : junctionById.get(id).label ? 4 : 2.5);
   const color = (road) => (closed.has(road.id) ? COLORS.lost : cut(road) ? COLORS.cut : blue(road) ? COLORS.path : flow(road) > 0 ? COLORS.flow : "#999");
   const arrowEnds = (road) => (road.twoWay ? ["u", "v"] : [direction === "SB" ? "v" : "u"]);
   svg.append("g").attr("pointer-events", "none").selectAll("path")
@@ -1163,7 +1144,7 @@ function drawSeattle() {
     .attr("d", "M-10,-4.5L0,0L-10,4.5z") // tip at (0, 0)
     .attr("fill", ([road]) => color(road))
     .attr("transform", ([road, end]) => {
-      const points = end === "v" ? shape(road) : [...shape(road)].reverse(); // runs toward the arrow's junction
+      const points = end === "v" ? shape(road) : [...shape(road)].reverse();
       const length = d3.sum(d3.pairs(points, ([ax, ay], [bx, by]) => Math.hypot(bx - ax, by - ay)));
       const gap = dotRadius(road[end]) + 1;
       const [tip, behind] = [halfway(points, 1 - gap / length), halfway(points, 1 - (gap + 10) / length)];
@@ -1172,20 +1153,19 @@ function drawSeattle() {
 
   if (finished) drawSeattleCut(svg, current.reached, shape, point, labelOf, width, height);
 
-  // junctions, as small dots; the source and sink are named as such
-  drawPlaces(svg, junctions.filter((j) => j.id !== source && j.id !== sink), point, (j) => nodeRadius(j.name ? 4 : 2.5), nodeFill);
+  drawPlaces(svg, junctions.filter((j) => j.id !== source && j.id !== sink), point, (j) => nodeRadius(j.label ? 4 : 2.5), nodeFill);
   const ends = svg.append("g").attr("pointer-events", "none").selectAll("g").data([[source, "Source"], [sink, "Sink"]]).join("g")
     .attr("transform", ([id]) => `translate(${point(id)})`);
-  ends.append("circle").attr("r", nodeRadius(5)).attr("fill", nodeFill).attr("stroke", "black").attr("stroke-width", 2);
-  ends.append("text") // to the right of Lynnwood, below Tukwila
-    .attr("x", ([id]) => (id === "LYN" ? 9 : 0))
-    .attr("dy", ([id]) => (id === "LYN" ? "0.35em" : "1.4em"))
-    .attr("text-anchor", ([id]) => (id === "LYN" ? "start" : "middle"))
+  ends.append("circle").attr("r", nodeRadius(8)).attr("fill", nodeFill).attr("stroke", "black").attr("stroke-width", 2);
+  ends.append("text")
+    .attr("x", ([id]) => (id === "Lynnwood" ? 12 + t * 3 : 0))
+    .attr("dy", ([id]) => (id === "Lynnwood" ? "0.35em" : `${1.6 + t * 0.2}em`))
+    .attr("text-anchor", ([id]) => (id === "Lynnwood" ? "start" : "middle"))
     .attr("font-weight", "bold")
     .attr("stroke", "white").attr("stroke-width", 3).attr("paint-order", "stroke")
-    .text(([id, role]) => `${role}: ${junctionById.get(id).name}`);
+    .text(([id, role]) => `${role}: ${id}`);
 
-  // each road's name and flow/capacity, in blue on the route just added
+  // road names and flow/capacity
   const labels = svg.append("g").attr("pointer-events", "none").selectAll("text").data(seattleRoads).join("text")
     .attr("transform", (road) => {
       const [fraction, dx, dy] = labelOf(road);
@@ -1207,34 +1187,42 @@ function drawSeattle() {
   showSeattleStep(current, finished);
 }
 
-// joins lines end to end into one that starts at `start` ({lon, lat}), turning any piece around that's stored the other way
-function joinPaths(paths, start) {
-  const near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
-  return paths.reduce((joined, path) => {
-    const end = joined.at(-1) ?? [start.lon, start.lat];
-    return joined.concat(near(end, path[0]) <= near(end, path.at(-1)) ? path : [...path].reverse());
-  }, []);
-}
-
 // a road crosses the minimum cut if the last search reached one of its ends but not the other
 function isCut(road, reached) {
   return reached.has(road.u) !== reached.has(road.v);
 }
+// and is on it if it's open and leads away from the reached end
+function onCut(road, reached) {
+  if (closed.has(road.id) || !isCut(road, reached)) return false;
+  return road.twoWay || reached.has(direction === "SB" ? road.u : road.v);
+}
 
-// the minimum cut as a dashed line, as in the diagrams. Where it's the cut with every road open: across each cut road
-// at the end away from its label, west to east, to the map's edges.
+// the minimum cut line: straight across the map through each road on the cut where that works cleanly, otherwise
+// the taut border between what the last search reached and the rest
 function drawSeattleCut(svg, reached, shape, point, labelOf, width, height) {
-  if (seattleRoads.every((road) => isCut(road, reached) === isCut(road, openFlow.reached))) {
-    const crossings = seattleRoads.filter((road) => isCut(road, reached))
-      .map((road) => halfway(shape(road), labelOf(road)[0] > 0.5 ? 0.3 : 0.7)).sort((a, b) => a[0] - b[0]);
-    const line = [[0, crossings[0][1]], ...crossings, [width, crossings.at(-1)[1]]];
-    svg.append("path").attr("d", d3.line().curve(d3.curveMonotoneX)(line)).call(styleCutLine);
-    return;
+  const across = seattleRoads.filter((road) => isCut(road, reached));
+  if (!across.length) return;
+  const open = seattleRoads.every((road) => isCut(road, reached) === isCut(road, openFlow.reached));
+  if (!open && seattleMorph > 0 && seattleMorph < 1) return; // too slow to check every frame
+  const roads = new Map(seattleRoads.map((road) => [road, d3.range(0, 1.001, 0.02).map((f) => halfway(shape(road), f))]));
+  const dots = junctions.map((j) => [...point(j.id), 8]);
+
+  for (const where of [(road) => (labelOf(road)[0] > 0.5 ? 0.3 : 0.7), () => 0.5]) {
+    const crossings = across.map((road) => halfway(shape(road), where(road))).sort((a, b) => a[0] - b[0]);
+    const [[x1, y1], [x2, y2]] = [crossings[0], crossings.at(-1)];
+    // each end goes out to the side, or down at 45° to the bottom edge
+    const lefts = [[0, y1], [x1 - (height - y1), height]];
+    const rights = [[width, y2], [x2 + (height - y2), height]];
+    for (const [left, right] of d3.cross(lefts, rights)) {
+      const line = [left, ...crossings, right];
+      if (open || crossesCleanly(line, across, roads, dots)) {
+        svg.append("path").attr("d", d3.line().curve(d3.curveMonotoneX)(line)).call(styleCutLine);
+        return;
+      }
+    }
   }
-  if (seattleMorph > 0 && seattleMorph < 1) return; // too slow to redraw every frame of the morph; back once it ends
-  // With roads closed, the cut can go anywhere: the line is the border between what the last search reached and
-  // the rest. Points along every road keep it off the roads it doesn't cross; a road across the cut changes sides
-  // at the end away from its label.
+
+  // otherwise: points along every road, on the side of the end they're nearest (switching away from the label)
   const points = [];
   const sides = [];
   for (const road of seattleRoads) {
@@ -1245,19 +1233,25 @@ function drawSeattleCut(svg, reached, shape, point, labelOf, width, height) {
       sides.push(f < split ? from : to);
     }
   }
-  if (!sides.includes(false)) return;
-  // that border zigzags between the points, so it's then pulled taut, keeping clear of the roads and junctions
-  const roads = seattleRoads.map((road) => d3.range(0, 1.001, 0.02).map((f) => halfway(shape(road), f)));
-  const dots = junctions.map((j) => [...point(j.id), 8]);
-  const lines = frontierLines(points, sides, width, height).map((line) => pullTaut(line, roads, dots));
+  const lines = frontierLines(points, sides, width, height).map((line) => pullTaut(line, [...roads.values()], dots));
   svg.append("path").attr("d", lines.map((line) => d3.line().curve(d3.curveCatmullRom.alpha(0.5))(line)).join("")).call(styleCutLine);
 }
 
-// pulls a line (a list of points) taut, like a string: it keeps the places where it crosses a road, and between them
-// goes as straight as it can while staying `gap` pixels from every road (lists of points) and every dot ([x, y, radius])
+// whether a line crosses each road in `across` once, no other road, and keeps clear of the rest and the junctions
+function crossesCleanly(line, across, roads, dots, gap = 6) {
+  if (d3.pairs(line).some(([a, b]) => b[0] <= a[0])) return false;
+  const pieces = d3.pairs(line);
+  for (const [road, points] of roads) {
+    const hits = d3.sum(pieces, ([a, b]) => d3.pairs(points).filter(([c, d]) => crossing(a, b, c, d)).length);
+    if (hits !== (across.includes(road) ? 1 : 0)) return false;
+    if (!across.includes(road) && pieces.some(([a, b]) => points.some((p) => nearSegment(p, a, b) < gap))) return false;
+  }
+  return dots.every(([x, y, r]) => pieces.every(([a, b]) => nearSegment([x, y], a, b) >= r));
+}
+
+// pulls a line taut like a string: fixed where it crosses roads, as straight as it can between, `gap` pixels clear
 function pullTaut(line, roads, dots, gap = 8) {
   const pieces = roads.flatMap((road) => d3.pairs(road));
-  // the line's points, with each road crossing added as a fixed point
   let points = [{at: line[0], fixed: true}];
   for (const [a, b] of d3.pairs(line)) {
     const hits = pieces.map(([c, d]) => crossing(a, b, c, d)).filter(Boolean).sort((h, k) => h.t - k.t);
@@ -1265,15 +1259,14 @@ function pullTaut(line, roads, dots, gap = 8) {
   }
   points.at(-1).fixed = true;
 
-  // a straight piece is clear if it crosses no road and comes no closer than `gap` to one, except right at its own
-  // fixed ends (which are on a road), and keeps the same distance from the dots
+  // clear of every road (except at its own fixed ends) and junction
   const clear = (p, q) => pieces.every(([c, d]) => {
     if ((p.fixed && nearSegment(p.at, c, d) < 2 * gap) || (q.fixed && nearSegment(q.at, c, d) < 2 * gap)) return true;
     return !crossing(p.at, q.at, c, d) && Math.min(nearSegment(c, p.at, q.at), nearSegment(d, p.at, q.at),
       nearSegment(p.at, c, d), nearSegment(q.at, c, d)) >= gap;
   }) && dots.every(([x, y, r]) => nearSegment([x, y], p.at, q.at) >= r + gap);
 
-  // from each point, skip ahead as far as a straight piece stays clear (never past a fixed point); twice, both ways
+  // skip ahead as far as a straight piece stays clear; twice, both ways
   for (let pass = 0; pass < 2; pass++) {
     const kept = [points[0]];
     for (let i = 0; i < points.length - 1;) {
@@ -1287,7 +1280,7 @@ function pullTaut(line, roads, dots, gap = 8) {
   return points.map((point) => point.at);
 }
 
-// where the segments ab and cd cross ({at, t: the fraction of the way along ab}), or null
+// where segments ab and cd cross ({at, t: fraction along ab}), or null
 function crossing([ax, ay], [bx, by], [cx, cy], [dx, dy]) {
   const denominator = (bx - ax) * (dy - cy) - (by - ay) * (dx - cx);
   if (denominator === 0) return null;
@@ -1296,81 +1289,84 @@ function crossing([ax, ay], [bx, by], [cx, cy], [dx, dy]) {
   return t > 0 && t < 1 && u > 0 && u < 1 ? {at: [ax + t * (bx - ax), ay + t * (by - ay)], t} : null;
 }
 
-// how far the point p is from the segment ab
+// distance from point p to segment ab
 function nearSegment([px, py], [ax, ay], [bx, by]) {
   const [dx, dy] = [bx - ax, by - ay];
   const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy || 1)));
   return Math.hypot(px - ax - t * dx, py - ay - t * dy);
 }
 
-// a road's flow at a step (for a two-way road, the difference between its two directions)
+// a road's flow (for a two-way road, the net of both directions)
 function netFlow(step, road) {
   if (!road.twoWay) return step.flow[road.id] ?? 0;
   return Math.abs((step.flow[`${road.id}>`] ?? 0) - (step.flow[`${road.id}<`] ?? 0));
 }
 
-// the open roads carrying more traffic than they would with every road open
+// open roads carrying more than with every road open
 function reroutedRoads(step) {
   if (closed.size === 0) return [];
   return seattleRoads.filter((road) => !closed.has(road.id) && netFlow(step, road) > netFlow(openFlow, road));
 }
 
-// a road's name in a sentence; `exact`: where several roads share the name, with the junctions it runs between
+// a road's name in a sentence; `exact` adds its junctions where names repeat
 function roadName(road, exact = true) {
   if (road.name === "Express lanes") return "the express lanes";
   if (road.name === "Ship Canal Bridge") return "the Ship Canal Bridge";
   if (!exact || seattleRoads.filter((other) => other.name === road.name).length === 1) return road.name;
-  const place = (id) => { // a junction's name, or the road that crosses this one there
-    const {name, roads} = junctionById.get(id);
-    return name ?? (roads[0] === road.name ? roads[1] : roads[0]);
+  const place = (id) => { // a junction's name, or its crossroad
+    const {label, roads} = junctionById.get(id);
+    return label ? id : roads[0] === road.name ? roads[1] : roads[0];
   };
   return `${road.name} between ${place(road.u)} and ${place(road.v)}`;
 }
 // "a", "a and b", "a, b and c"
 const listing = (items) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
 
-// what-if demand: as much traffic as the roads leaving the source can carry
+// demand: as much as the roads leaving the source can carry
 function seattleDemand(direction) {
   const [source] = SEATTLE_ENDS[direction];
   const leaves = (road) => road.twoWay ? road.u === source || road.v === source : (direction === "SB" ? road.u : road.v) === source;
   return d3.sum(seattleRoads.filter(leaves), (road) => roadCapacity(road, direction));
 }
 
-// the caption for this step, the score line and the bar. The premise: traffic leaves the source as fast as its
-// freeways allow (the demand); the score counts how much of it gets through, and the bar turns red for what can't.
+// the caption, total and bar for this step
 function showSeattleStep(current, finished) {
   let caption;
-  const [source, sink] = SEATTLE_ENDS[direction].map((id) => junctionById.get(id).name);
+  const [source, sink] = SEATTLE_ENDS[direction];
   const demand = seattleDemand(direction);
   const short = demand - current.total;
   if (seattleStep === 0) {
-    caption = `Suppose traffic leaves ${source} as fast as its freeways allow: ${formatNumber(demand)} vehicles an hour. ` +
+    caption = `Suppose traffic leaves ${source} as fast as its freeways allow: ${formatNumber(demand)} vehicles per hour. ` +
       `Each step finds the shortest route to ${sink} that still has room.`;
-    if (closed.size > 0) caption += ` This time, ${closedNames()} ${closed.size > 1 ? "are" : "is"} closed.`;
+    if (closed.size > 0) caption += ` This time, with ${closedNames()} closed.`;
   }
   else if (finished && closed.size > 0) caption = closureCaption(current, source, sink);
   else if (!finished) {
     const added = current.total - seattleSteps[seattleStep - 1].total;
-    const names = current.path.map((arc) => roadOf(arc.edge).name).filter((name, i, all) => name !== all[i - 1]); // I-5 → I-5 → … once
+    const names = current.path.map((arc) => roadOf(arc.edge).name).filter((name, i, all) => name !== all[i - 1]); // each name once in a row
     const narrowest = d3.least(current.path, (arc) => arc.room);
     const full = roadOf(narrowest.edge);
-    const place = (id) => { // a junction's name, or the road that crosses this one there
-      const {name, roads} = junctionById.get(id);
-      return name ?? (roads[1] === full.name ? roads[0] : roads[1]);
+    const place = (id) => { // a junction's name, or its crossroad
+      const {label, roads} = junctionById.get(id);
+      return label ? id : roads[1] === full.name ? roads[0] : roads[1];
     };
     caption = `Route ${seattleStep}: ${names.join(" → ")}. Adds ${formatNumber(added)}, filling ${full.name} between ${place(narrowest.from)} and ${place(narrowest.to)}.`;
   } else if (short > 0) {
-    caption = `No route has room left: ${formatNumber(current.total)} vehicles an hour reach ${sink}, and ${formatNumber(short)} can't get through. ` +
+    caption = `No route has room left: ${formatNumber(current.total)} vehicles per hour reach ${sink}, and ${formatNumber(short)} can't get through. ` +
       `The full roads crossing the dashed line add up to ${formatNumber(current.total)}, the maximum flow.`;
   } else {
-    caption = `No route has room left, and all ${formatNumber(demand)} vehicles an hour reach ${sink}: ` +
+    caption = `No route has room left, and all ${formatNumber(demand)} vehicles per hour reach ${sink}: ` +
       `the freeways leaving ${source} are the bottleneck. They cross the dashed line, and add up to the maximum flow.`;
   }
-  if (finished && closed.size === 0) caption += " Click any road to close it.";
+  if (finished && closed.size === 0) caption += experimenting ? " Click any road to close it." : " Then experiment: what happens if a road closes?";
 
   document.getElementById("seattle-caption").textContent = caption;
-  // with roads closed, the last step offers to replay the new run, or to reopen them
-  for (const id of ["seattle-replay", "seattle-reopen"]) document.getElementById(id)?.toggleAttribute("hidden", !finished || closed.size === 0);
+  document.getElementById("seattle-replay")?.toggleAttribute("hidden", !experimenting || closed.size === 0);
+  // at the last step, Next starts the experiment
+  const next = document.getElementById("seattle-next");
+  next.textContent = finished && !experimenting ? "Experiment!" : "Next";
+  next.disabled = experimenting;
+  document.getElementById("seattle-prev").disabled = seattleStep === 0 && !experimenting;
   document.getElementById("seattle-total").textContent = `Getting through: ${formatNumber(current.total)} of ${formatNumber(demand)} vehicles/hour`;
   const share = (current.total / demand) * 100;
   document.getElementById("seattle-throughput").style.background = finished && short > 0
@@ -1378,7 +1374,7 @@ function showSeattleStep(current, finished) {
     : `linear-gradient(to right, ${COLORS.flow} ${share}%, #e6e6e6 ${share}%)`;
 }
 
-// the result with roads closed: how much still gets through, and where the traffic went
+// the caption with roads closed
 function closureCaption(current, source, sink) {
   const which = closedNames();
   const lost = openFlow.total - current.total;
@@ -1387,44 +1383,61 @@ function closureCaption(current, source, sink) {
   let text;
   if (current.total === 0) text = `With ${which} closed, no route is left from ${source} to ${sink}.`;
   else if (lost === 0 && !onto) text = `With ${which} closed, nothing changes: the routes found didn't need ${closed.size > 1 ? "them" : "it"}.`;
-  else if (lost === 0) text = `With ${which} closed, all ${formatNumber(current.total)} vehicles an hour still get through: traffic shifts onto ${onto} (dark blue).`;
+  else if (lost === 0) text = `With ${which} closed, all ${formatNumber(current.total)} vehicles per hour still get through: traffic shifts onto ${onto} (dark blue).`;
   else {
-    text = `With ${which} closed, ${formatNumber(current.total)} vehicles an hour get through, ${formatNumber(lost)} fewer` +
+    text = `With ${which} closed, ${formatNumber(current.total)} vehicles per hour get through: ${formatNumber(lost)} fewer` +
       (onto ? `, even with traffic shifted onto ${onto} (dark blue)` : "") +
       `. The open roads crossing the dashed line in gold are full, and add up to ${formatNumber(current.total)}, the new maximum flow.`;
   }
-  return `${text} Click a closed road to reopen it, or replay the steps to see how the algorithm got there.`;
+  // other roads crossing the line: closed, or one-way the wrong way
+  const crossers = seattleRoads.filter((road) => isCut(road, current.reached) && !onCut(road, current.reached));
+  const shut = crossers.filter((road) => closed.has(road.id));
+  const against = crossers.filter((road) => !closed.has(road.id));
+  const names = (roads) => (roads.length <= 2 ? listing(roads.map((road) => roadName(road))) : `${roads.length} other roads`);
+  if (current.total > 0 && shut.length > 0) {
+    text += ` The closed ${shut.length === 1 ? "road crosses" : "roads cross"} it too, adding nothing.`;
+  }
+  if (current.total > 0 && against.length > 0) {
+    const one = against.length === 1;
+    text += ` ${names(against)} ${one ? "crosses" : "cross"} it too, but in the other direction, so ${one ? "it doesn't" : "they don't"} count.`;
+  }
+  return `${text} ` + (experimenting ? "Click a closed road to reopen it, or replay the steps to see how the algorithm got there."
+    : "Experiment again to change which roads are closed.");
 }
 
-// the closed roads, for a sentence: by name if there are one or two
 function closedNames() {
   const closedRoads = seattleRoads.filter((road) => closed.has(road.id));
   return closedRoads.length <= 2 ? listing(closedRoads.map((road) => roadName(road))) : `${closedRoads.length} roads`;
 }
 
-// closing or reopening a road (at the last step) reruns the algorithm and shows its result
 function toggleRoad(road) {
   if (closed.has(road.id)) closed.delete(road.id);
   else closed.add(road.id);
   seattleSteps = solveSeattle(direction);
   goToSeattleStep(seattleSteps.length - 1);
 }
-function reopenRoads() {
-  closed = new Set();
-  seattleSteps = solveSeattle(direction);
-  goToSeattleStep(seattleSteps.length - 1);
-}
 
-// stepping through the Seattle run; changing direction starts it again
+// leaving the last step ends the experiment
 function goToSeattleStep(i) {
   seattleStep = Math.min(seattleSteps.length - 1, Math.max(0, i));
+  if (experimenting && seattleStep < seattleSteps.length - 1) return setExperimenting(false);
   drawSeattle();
+}
+
+// the experiment: the graph, where the reader can close roads
+function setExperimenting(on) {
+  experimenting = on;
+  setSeattleGraph(on);
 }
 function setDirection(value) {
   direction = value;
   seattleSteps = solveSeattle(direction);
   openFlow = solveSeattle(direction, new Set()).at(-1);
   goToSeattleStep(0);
+}
+function seattleNext() {
+  if (seattleStep === seattleSteps.length - 1) setExperimenting(true);
+  else goToSeattleStep(seattleStep + 1);
 }
 
 // ~~ controls ~~
@@ -1437,12 +1450,11 @@ function toggleLink(id) {
 document.getElementById("load-example").addEventListener("click", loadExample);
 document.getElementById("clear-graph").addEventListener("click", clearGraph);
 
-// Escape cancels a started edge
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && selectedNode) selectNode(null);
 });
 
-// stepping through the algorithm also clears any selection
+// stepping also clears any selection
 function goToStep(i) {
   step = Math.min(views.length - 1, Math.max(0, i));
   selectedNode = null;
@@ -1451,8 +1463,7 @@ function goToStep(i) {
 document.getElementById("prev").addEventListener("click", () => goToStep(step - 1));
 document.getElementById("next").addEventListener("click", () => goToStep(step + 1));
 
-document.getElementById("rail-mode").addEventListener("click", () => setRailStepping(true));
-document.getElementById("rail-back").addEventListener("click", () => setRailStepping(false));
+document.getElementById("rail-mode").addEventListener("click", () => setRailStepping(railStep === null));
 document.getElementById("rail-prev").addEventListener("click", () => goToRailStep(railStep - 1));
 document.getElementById("rail-next").addEventListener("click", () => goToRailStep(railStep + 1));
 
@@ -1461,21 +1472,63 @@ document.getElementById("clear").addEventListener("click", () => {
   drawMap();
 });
 
-// Seattle map: southbound or northbound, and stepping through
 d3.selectAll("input[name=direction]").on("change", (event) => setDirection(event.target.value));
-document.getElementById("seattle-prev").addEventListener("click", () => goToSeattleStep(seattleStep - 1));
-document.getElementById("seattle-next").addEventListener("click", () => goToSeattleStep(seattleStep + 1));
-document.getElementById("seattle-graph")?.addEventListener("click", () => setSeattleGraph(seattleMorph < 0.5));
-document.getElementById("seattle-reopen")?.addEventListener("click", reopenRoads);
+// during the experiment, Previous undoes it
+document.getElementById("seattle-prev").addEventListener("click", () => (experimenting ? setExperimenting(false) : goToSeattleStep(seattleStep - 1)));
+document.getElementById("seattle-next").addEventListener("click", seattleNext);
 document.getElementById("seattle-replay")?.addEventListener("click", () => goToSeattleStep(0));
 
 window.addEventListener("resize", () => {
   resampled.clear();
   placeNote();
-  drawNotePointers(false);
+  drawNotePointers();
   drawMap();
   drawSeattle();
 });
+
+// ~~ legends ~~
+// a row (or column) of color keys after an element; each key: [line, dashed, cut or node; color; label]
+function addLegend(element, keys, column = false) {
+  const legend = d3.create("div").attr("class", column ? "legend column" : "legend");
+  for (const [kind, color, label] of keys) {
+    const key = legend.append("span");
+    const svg = key.append("svg").attr("width", 30).attr("height", 14).attr("aria-hidden", true);
+    if (kind === "node") {
+      svg.append("circle").attr("cx", 15).attr("cy", 7).attr("r", 5.5).attr("fill", color).attr("stroke", "black").attr("stroke-width", 1.5);
+    } else {
+      svg.append("line").attr("x1", 2).attr("x2", 28).attr("y1", 7).attr("y2", 7)
+        .attr("stroke", color).attr("stroke-width", kind === "dashed" ? 2 : 4).attr("stroke-linecap", "round")
+        .attr("stroke-dasharray", kind === "dashed" ? "4 3" : null);
+      if (kind === "cut") svg.append("line").attr("x1", 15).attr("x2", 15).attr("y1", 0).attr("y2", 14).call(styleCutLine);
+    }
+    key.append("span").text(label);
+  }
+  element?.after(legend.node());
+}
+
+addLegend(document.getElementById("map"), [
+  ["node", "black", "Moscow"],
+  ["node", "white", "Destinations"],
+  ["line", COLORS.flow, "Freight"],
+  ["line", COLORS.path, "Route added, or rerouted"],
+  ["line", COLORS.unused, "No freight"],
+  ["line", COLORS.lost, "Destroyed"],
+  ["cut", COLORS.cut, "Minimum cut"]
+], true);
+addLegend(document.getElementById("diagrams"), [
+  ["line", COLORS.path, "Path being added"],
+  ["dashed", COLORS.backward, "Backward edge (flow that can be undone)"],
+  ["node", COLORS.reached, "Reached by the last search"],
+  ["cut", COLORS.cut, "Minimum cut"]
+]);
+addLegend(document.getElementById("seattle-map"), [
+  ["node", "black", "Source and sink"],
+  ["line", COLORS.flow, "Traffic"],
+  ["line", COLORS.path, "Route added, or rerouted"],
+  ["line", COLORS.unused, "No traffic"],
+  ["line", COLORS.lost, "Closed"],
+  ["cut", COLORS.cut, "Minimum cut"]
+]);
 
 // ~~ start ~~
 drawDiagrams();
@@ -1484,7 +1537,7 @@ d3.json("data/europe.geojson").then((data) => {
   drawMap();
 });
 Promise.all([d3.json("data/seattle.geojson"), d3.json("data/seattle-highways.geojson")]).then(([land, roads]) => {
-  for (const road of roads.features) highwayById.set(road.properties.id, {path: road.geometry.coordinates});
+  for (const road of roads.features) highwayById.set(road.properties.id, road.geometry.coordinates);
   seattle = land;
   drawSeattle();
 });
