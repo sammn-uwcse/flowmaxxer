@@ -1511,7 +1511,7 @@ addLegend(document.getElementById("map"), [
   ["node", "black", "Source (Moscow)"],
   ["node", "white", "Sinks (destinations)"],
   ["line", COLORS.flow, "Freight"],
-  ["line", COLORS.path, "Route added, or rerouted"],
+  ["line", COLORS.path, "Freight rerouted, or route added"],
   ["thin", COLORS.unused, "No freight"],
   ["line", COLORS.lost, "Destroyed"],
   ["cut", COLORS.cut, "Minimum cut"]
