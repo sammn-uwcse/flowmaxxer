@@ -1,13 +1,13 @@
 // ~~ algorithm helpers ~~
 
-// residual edges: room left forward, and flow that could be undone backward
+// residual edges: unused capacity forward, and flow that could be undone backward
 function residualArcs(edges, flow) {
   return edges
     .flatMap((e) => [
-      {from: e.u, to: e.v, room: e.c - flow[e.id], edge: e.id, forward: true},
-      {from: e.v, to: e.u, room: flow[e.id], edge: e.id, forward: false}
+      {from: e.u, to: e.v, residual: e.c - flow[e.id], edge: e.id, forward: true},
+      {from: e.v, to: e.u, residual: flow[e.id], edge: e.id, forward: false}
     ])
-    .filter((arc) => arc.room > 0);
+    .filter((arc) => arc.residual > 0);
 }
 
 // BFS
@@ -41,7 +41,7 @@ function edmondsKarp(edges, source, sink) {
       steps.push({flow: {...flow}, total, reached});
       return steps;
     }
-    const bottleneck = d3.min(path, (arc) => arc.room);
+    const bottleneck = d3.min(path, (arc) => arc.residual);
     for (const arc of path) flow[arc.edge] += arc.forward ? bottleneck : -bottleneck;
     total += bottleneck;
     steps.push({flow: {...flow}, total, path});
@@ -464,7 +464,7 @@ function drawDiagrams() {
   const residual = residualArcs(edges, flow).map((arc) => ({
     from: arc.from,
     to: arc.to,
-    label: arc.room,
+    label: arc.residual,
     color: inResidualPath(arc) ? COLORS.path : arc.forward ? "black" : COLORS.backward,
     dashed: !arc.forward,
     offset: 5
@@ -505,25 +505,25 @@ function stepNote(view, flow) {
     const e = edges[0];
     if (!e) return {text: "Add nodes and edges to build a graph, then step through it.", targets: []};
     return {
-      text: `The flow graph (left) shows each edge's flow/capacity; the residual graph (right) shows how much room each edge has left: ` +
-        `capacity − flow. Nothing has flowed yet, so ${name(e.u, e.v)} has room ${e.c} − 0 = ${e.c}.`,
+      text: `The flow graph (left) shows each edge's flow/capacity; the residual graph (right) shows each edge's residual capacity: ` +
+        `capacity − flow. Nothing has flowed yet, so ${name(e.u, e.v)} has residual capacity ${e.c} − 0 = ${e.c}.`,
       targets: [inFlow(e), forwardArc(e)]
     };
   }
 
   if (view.phase === "find") {
-    const narrowest = d3.least(current.path, (arc) => arc.room);
+    const narrowest = d3.least(current.path, (arc) => arc.residual);
     const e = edge(narrowest.edge);
     const nodesOf = [current.path[0].from, ...current.path.map((arc) => arc.to)].join(" → ");
-    let text = `Path ${view.step}: breadth-first search in the residual graph finds the shortest path with room left, ${nodesOf}. `;
+    let text = `Path ${view.step}: breadth-first search in the residual graph finds the shortest path that can carry more flow, ${nodesOf}. `;
     const choices = shortestPathCount(residualArcs(edges, flow), "S", "T");
     if (choices > 1) text += `(${choices} paths tie for shortest; ties go to the alphabetically first neighbor.) `;
     const targets = [];
     if (narrowest.forward) {
-      text += `Its narrowest edge is ${name(e.u, e.v)}, with room ${e.c} − ${flow[e.id]} = ${narrowest.room}.`;
+      text += `Its narrowest edge is ${name(e.u, e.v)}, with residual capacity ${e.c} − ${flow[e.id]} = ${narrowest.residual}.`;
       targets.push(inFlow(e), forwardArc(e));
     } else {
-      text += `Its narrowest edge is the backward edge ${name(e.v, e.u)}: the ${narrowest.room} on ${name(e.u, e.v)} that could be undone.`;
+      text += `Its narrowest edge is the backward edge ${name(e.v, e.u)}: the ${narrowest.residual} on ${name(e.u, e.v)} that could be undone.`;
       targets.push(inFlow(e), backwardArc(e));
     }
     const back = current.path.find((arc) => !arc.forward && arc !== narrowest);
@@ -538,22 +538,22 @@ function stepNote(view, flow) {
   if (view.phase === "push") {
     const before = steps[view.step - 1].flow;
     const amount = current.total - steps[view.step - 1].total;
-    const narrowest = d3.least(current.path, (arc) => arc.room);
+    const narrowest = d3.least(current.path, (arc) => arc.residual);
     const e = edge(narrowest.edge);
     let text = `Push ${amount} along the path in the flow graph: the total flow is now ${current.total}. `;
     const targets = [];
     if (narrowest.forward) {
       text += `${name(e.u, e.v)} is now full (${flow[e.id]}/${e.c}), so in the residual graph its forward edge is gone, ` +
-        `and its backward edge ${name(e.v, e.u)} has room ${flow[e.id]}: flow that could be undone.`;
+        `and its backward edge ${name(e.v, e.u)} has residual capacity ${flow[e.id]}: flow that could be undone.`;
       targets.push(inFlow(e), backwardArc(e));
     } else {
-      text += `${name(e.u, e.v)}'s flow drops to 0, so its backward edge is gone and its full room, ${e.c}, is back.`;
+      text += `${name(e.u, e.v)}'s flow drops to 0, so its backward edge is gone and its full residual capacity, ${e.c}, is back.`;
       targets.push(inFlow(e), forwardArc(e));
     }
     const back = current.path.find((arc) => !arc.forward && arc !== narrowest);
     if (back) {
       const b = edge(back.edge);
-      text += ` ${name(b.u, b.v)} drops from ${before[b.id]} to ${flow[b.id]} (${amount} rerouted), so it has room ${b.c - flow[b.id]} again.`;
+      text += ` ${name(b.u, b.v)} drops from ${before[b.id]} to ${flow[b.id]} (${amount} rerouted), so it has residual capacity ${b.c - flow[b.id]} again.`;
       targets.push(inFlow(b), forwardArc(b));
     }
     return {text, targets};
@@ -561,7 +561,7 @@ function stepNote(view, flow) {
 
   const cut = edges.filter((e) => current.reached.has(e.u) && !current.reached.has(e.v));
   return {
-    text: `No path with room reaches T in the residual graph: the search stops at the shaded nodes. In the flow graph, every edge ` +
+    text: `No path that can carry more flow reaches T in the residual graph: the search stops at the shaded nodes. In the flow graph, every edge ` +
       `from a shaded node to an unshaded one is full. Those edges are the minimum cut: ` +
       `${cut.map((e) => e.c).join(" + ") || 0} = ${current.total}, the maximum flow.`,
     targets: [{diagram: "residual", node: "T"}, ...cut.map(inFlow)]
@@ -592,10 +592,10 @@ function placeNote() {
   if (!note || !panels.length) return;
   const [left, right] = [d3.min(panels, (r) => r.left), d3.max(panels, (r) => r.right)];
   const stacked = panels.length > 1 && panels[1].top >= panels[0].bottom - 1;
-  const room = document.getElementById("diagrams").getBoundingClientRect().right - right - 24;
+  const space = document.getElementById("diagrams").getBoundingClientRect().right - right - 24;
   note.classList.toggle("beside", stacked);
   if (stacked) {
-    const width = Math.max(180, Math.min(360, room));
+    const width = Math.max(180, Math.min(360, space));
     const parent = note.offsetParent;
     const origin = (parent && getComputedStyle(parent).position !== "static" ? parent : document.documentElement).getBoundingClientRect();
     Object.assign(note.style, {position: "absolute", boxSizing: "border-box", width: `${width}px`, marginLeft: "0", left: `${right + 24 - origin.left}px`});
@@ -752,7 +752,7 @@ function drawLinks(svg, links, point, {normal, current, flow, highlight = () => 
     .attr("stroke-width", strokeWidth);
 
   line(COLORS.lost, (e) => (current(e) === 0 ? LINK_WIDTH : current(e) < normal(e) ? LINK_WIDTH + 6 : 0));
-  line(COLORS.unused, (e) => (current(e) > 0 ? LINK_WIDTH : 0));
+  line(COLORS.unused, (e) => (current(e) > 0 ? 1.5 : 0)); // thinner, not just gray: close to the light blue in brightness
   line((e) => (highlight(e) ? COLORS.path : COLORS.flow), (e) => (flow(e) > 0 || highlight(e) ? LINK_WIDTH : 0));
   line(COLORS.cut, (e) => (cut(e) ? LINK_WIDTH : 0));
   line("transparent", 16);
@@ -861,7 +861,7 @@ function drawMap() {
 
   // labels the link this step's route fills
   if (route.length) {
-    const full = railLinks.find((e) => e.id === d3.least(route, (arc) => arc.room).edge);
+    const full = railLinks.find((e) => e.id === d3.least(route, (arc) => arc.residual).edge);
     const [[x1, y1], [x2, y2]] = [point(full.u), point(full.v)];
     svg.append("text")
       .attr("x", (x1 + x2) / 2).attr("y", (y1 + y2) / 2 - 8)
@@ -895,7 +895,7 @@ function drawMap() {
 
 function showRailStep(result, route, finished, spent) {
   let caption;
-  if (railStep === 0) caption = "Every segment starts empty. Each step finds the shortest route from Moscow to any destination that still has room.";
+  if (railStep === 0) caption = "Every segment starts empty. Each step finds the shortest route from Moscow to any destination that still has unused capacity.";
   else if (!finished) {
     const added = result.total - undamagedSteps[railStep - 1].total;
     caption = `Route ${railStep}: Moscow to ${route.at(-1).to}, ${route.length} segments. ` +
@@ -1156,7 +1156,8 @@ function drawSeattle() {
   drawPlaces(svg, junctions.filter((j) => j.id !== source && j.id !== sink), point, (j) => nodeRadius(j.label ? 4 : 2.5), nodeFill);
   const ends = svg.append("g").attr("pointer-events", "none").selectAll("g").data([[source, "Source"], [sink, "Sink"]]).join("g")
     .attr("transform", ([id]) => `translate(${point(id)})`);
-  ends.append("circle").attr("r", nodeRadius(8)).attr("fill", nodeFill).attr("stroke", "black").attr("stroke-width", 2);
+  // as on the rail map, in both views: the source black, the sink white
+  ends.append("circle").attr("r", nodeRadius(8)).attr("fill", ([id]) => (id === source ? "black" : "white")).attr("stroke", "black").attr("stroke-width", 2);
   ends.append("text")
     .attr("x", ([id]) => (id === "Lynnwood" ? 12 + t * 3 : 0))
     .attr("dy", ([id]) => (id === "Lynnwood" ? "0.35em" : `${1.6 + t * 0.2}em`))
@@ -1337,14 +1338,14 @@ function showSeattleStep(current, finished) {
   const short = demand - current.total;
   if (seattleStep === 0) {
     caption = `Suppose traffic leaves ${source} as fast as its freeways allow: ${formatNumber(demand)} vehicles per hour. ` +
-      `Each step finds the shortest route to ${sink} that still has room.`;
+      `Each step finds the shortest route to ${sink} that still has unused capacity.`;
     if (closed.size > 0) caption += ` This time, with ${closedNames()} closed.`;
   }
   else if (finished && closed.size > 0) caption = closureCaption(current, source, sink);
   else if (!finished) {
     const added = current.total - seattleSteps[seattleStep - 1].total;
     const names = current.path.map((arc) => roadOf(arc.edge).name).filter((name, i, all) => name !== all[i - 1]); // each name once in a row
-    const narrowest = d3.least(current.path, (arc) => arc.room);
+    const narrowest = d3.least(current.path, (arc) => arc.residual);
     const full = roadOf(narrowest.edge);
     const place = (id) => { // a junction's name, or its crossroad
       const {label, roads} = junctionById.get(id);
@@ -1352,10 +1353,10 @@ function showSeattleStep(current, finished) {
     };
     caption = `Route ${seattleStep}: ${names.join(" → ")}. Adds ${formatNumber(added)}, filling ${full.name} between ${place(narrowest.from)} and ${place(narrowest.to)}.`;
   } else if (short > 0) {
-    caption = `No route has room left: ${formatNumber(current.total)} vehicles per hour reach ${sink}, and ${formatNumber(short)} can't get through. ` +
+    caption = `No route has unused capacity left: ${formatNumber(current.total)} vehicles per hour reach ${sink}, and ${formatNumber(short)} cannot get through. ` +
       `The full roads crossing the dashed line add up to ${formatNumber(current.total)}, the maximum flow.`;
   } else {
-    caption = `No route has room left, and all ${formatNumber(demand)} vehicles per hour reach ${sink}: ` +
+    caption = `No route has unused capacity left, and all ${formatNumber(demand)} vehicles per hour reach ${sink}: ` +
       `the freeways leaving ${source} are the bottleneck. They cross the dashed line, and add up to the maximum flow.`;
   }
   if (finished && closed.size === 0) caption += experimenting ? " Click any road to close it." : " Then experiment: what happens if a road closes?";
@@ -1382,12 +1383,12 @@ function closureCaption(current, source, sink) {
   const onto = moved.length === 0 ? "" : moved.length <= 4 ? listing(moved) : `${moved.length} other roads`;
   let text;
   if (current.total === 0) text = `With ${which} closed, no route is left from ${source} to ${sink}.`;
-  else if (lost === 0 && !onto) text = `With ${which} closed, nothing changes: the routes found didn't need ${closed.size > 1 ? "them" : "it"}.`;
-  else if (lost === 0) text = `With ${which} closed, all ${formatNumber(current.total)} vehicles per hour still get through: traffic shifts onto ${onto} (dark blue).`;
+  else if (lost === 0 && !onto) text = `With ${which} closed, nothing changes: The routes found did not need ${closed.size > 1 ? "them" : "it"}.`;
+  else if (lost === 0) text = `With ${which} closed, all ${formatNumber(current.total)} vehicles per hour still get through: Traffic shifts onto ${onto} (dark blue).`;
   else {
     text = `With ${which} closed, ${formatNumber(current.total)} vehicles per hour get through: ${formatNumber(lost)} fewer` +
       (onto ? `, even with traffic shifted onto ${onto} (dark blue)` : "") +
-      `. The open roads crossing the dashed line in gold are full, and add up to ${formatNumber(current.total)}, the new maximum flow.`;
+      `. The open roads crossing the dashed line in yellow are full, and add up to ${formatNumber(current.total)}, the new maximum flow.`;
   }
   // other roads crossing the line: closed, or one-way the wrong way
   const crossers = seattleRoads.filter((road) => isCut(road, current.reached) && !onCut(road, current.reached));
@@ -1395,11 +1396,11 @@ function closureCaption(current, source, sink) {
   const against = crossers.filter((road) => !closed.has(road.id));
   const names = (roads) => (roads.length <= 2 ? listing(roads.map((road) => roadName(road))) : `${roads.length} other roads`);
   if (current.total > 0 && shut.length > 0) {
-    text += ` The closed ${shut.length === 1 ? "road crosses" : "roads cross"} it too, adding nothing.`;
+    text += ` The closed ${shut.length === 1 ? "road crosses" : "roads cross"} it, too, adding nothing.`;
   }
   if (current.total > 0 && against.length > 0) {
     const one = against.length === 1;
-    text += ` ${names(against)} ${one ? "crosses" : "cross"} it too, but in the other direction, so ${one ? "it doesn't" : "they don't"} count.`;
+    text += ` ${names(against)} ${one ? "crosses" : "cross"} it, too, but in the other direction, so ${one ? "it does not" : "they do not"} count.`;
   }
   return `${text} ` + (experimenting ? "Click a closed road to reopen it, or replay the steps to see how the algorithm got there."
     : "Experiment again to change which roads are closed.");
@@ -1487,7 +1488,7 @@ window.addEventListener("resize", () => {
 });
 
 // ~~ legends ~~
-// a row (or column) of color keys after an element; each key: [line, dashed, cut or node; color; label]
+// a row (or column) of color keys after an element; each key: [line, thin, dashed, cut or node; color; label]
 function addLegend(element, keys, column = false) {
   const legend = d3.create("div").attr("class", column ? "legend column" : "legend");
   for (const [kind, color, label] of keys) {
@@ -1497,7 +1498,7 @@ function addLegend(element, keys, column = false) {
       svg.append("circle").attr("cx", 15).attr("cy", 7).attr("r", 5.5).attr("fill", color).attr("stroke", "black").attr("stroke-width", 1.5);
     } else {
       svg.append("line").attr("x1", 2).attr("x2", 28).attr("y1", 7).attr("y2", 7)
-        .attr("stroke", color).attr("stroke-width", kind === "dashed" ? 2 : 4).attr("stroke-linecap", "round")
+        .attr("stroke", color).attr("stroke-width", kind === "dashed" || kind === "thin" ? 2 : 4).attr("stroke-linecap", "round")
         .attr("stroke-dasharray", kind === "dashed" ? "4 3" : null);
       if (kind === "cut") svg.append("line").attr("x1", 15).attr("x2", 15).attr("y1", 0).attr("y2", 14).call(styleCutLine);
     }
@@ -1507,11 +1508,11 @@ function addLegend(element, keys, column = false) {
 }
 
 addLegend(document.getElementById("map"), [
-  ["node", "black", "Moscow"],
-  ["node", "white", "Destinations"],
+  ["node", "black", "Source (Moscow)"],
+  ["node", "white", "Sinks (destinations)"],
   ["line", COLORS.flow, "Freight"],
   ["line", COLORS.path, "Route added, or rerouted"],
-  ["line", COLORS.unused, "No freight"],
+  ["thin", COLORS.unused, "No freight"],
   ["line", COLORS.lost, "Destroyed"],
   ["cut", COLORS.cut, "Minimum cut"]
 ], true);
@@ -1522,10 +1523,11 @@ addLegend(document.getElementById("diagrams"), [
   ["cut", COLORS.cut, "Minimum cut"]
 ]);
 addLegend(document.getElementById("seattle-map"), [
-  ["node", "black", "Source and sink"],
+  ["node", "black", "Source"],
+  ["node", "white", "Sink"],
   ["line", COLORS.flow, "Traffic"],
   ["line", COLORS.path, "Route added, or rerouted"],
-  ["line", COLORS.unused, "No traffic"],
+  ["thin", COLORS.unused, "No traffic"],
   ["line", COLORS.lost, "Closed"],
   ["cut", COLORS.cut, "Minimum cut"]
 ]);
