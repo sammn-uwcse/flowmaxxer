@@ -21,7 +21,9 @@ header {
 
 footer {
   padding-top: 16px;
-  text-align: right;
+  text-align: left;
+  margin-top: 48px;
+  border-top: 2px solid #ccc;
 }
 
 h1 {
@@ -128,6 +130,11 @@ p,
 details {
   max-width: 70ch;
   margin-bottom: 12px;
+}
+
+footer,
+footer p {
+  max-width: none;
 }
 
 h2 {
